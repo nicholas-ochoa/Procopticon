@@ -104,9 +104,15 @@ public struct TaskStats: Codable, Sendable {
         purgeable = s.hasVmInfo != 0 ? s.purgeableVolatile : nil
     }
 
-    public var totalTimeNs: UInt64 { userTimeNs &+ systemTimeNs }
+    public var totalTimeNs: UInt64 {
+        let (total, overflow) = userTimeNs.addingReportingOverflow(systemTimeNs)
+        return overflow ? .max : total
+    }
     public var syscalls: Int64 { Int64(syscallsMach) + Int64(syscallsUnix) }
-    public var wakeups: UInt64 { idleWakeups &+ interruptWakeups }
+    public var wakeups: UInt64 {
+        let (total, overflow) = idleWakeups.addingReportingOverflow(interruptWakeups)
+        return overflow ? .max : total
+    }
 }
 
 /// Raw per-process sample. Produced either in-process or by the privileged helper.

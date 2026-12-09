@@ -15,6 +15,8 @@ public final class ProcessItem: Identifiable {
     public internal(set) weak var parent: ProcessItem?
     /// Children currently displayed (filtered, sorted).
     public internal(set) var children: [ProcessItem] = []
+    /// Aggregated metrics, populated only for collapsed rows when that view option is enabled.
+    public internal(set) var subtreeAggregate: ProcessAggregate?
     /// The first custom highlight rule the process matches (see `ProcessStore.highlightFilters`);
     /// set for displayed processes before publication.
     public internal(set) var customHighlight: UUID?
@@ -34,6 +36,8 @@ public final class ProcessItem: Identifiable {
     public let instructionsDelta: UInt64
     public let messagesDelta: Int64
     public let power: Double
+    public let hasCompleteTaskMetrics: Bool
+    public let hasTaskHistoryGap: Bool
     /// GPU usage (percent of the GPU's time) over the last interval.
     public let gpu: Double
     /// GPU time used by the process's GPU connections while Procopticon watched, plus what they had
@@ -90,6 +94,8 @@ public final class ProcessItem: Identifiable {
         instructionsDelta = s.instructionsDelta
         messagesDelta = s.messagesDelta
         power = s.power
+        hasCompleteTaskMetrics = s.hasCompleteTaskMetrics
+        hasTaskHistoryGap = s.taskHistoryHasGap
         gpu = s.gpu
         gpuTimeNs = s.gpuTimeNs
         network = s.network
@@ -164,9 +170,12 @@ public final class ProcessItem: Identifiable {
     }
 }
 
+
 /// Mutable sampling state for one process. Owned exclusively by the store's background queue.
 final class ProcessState {
     var record: ProcessRecord
+    var hasCompleteTaskMetrics = false
+    var taskHistoryHasGap = false
     var cpu: Double = 0
     var cpuUser: Double = 0
     var cpuKernel: Double = 0
@@ -211,6 +220,7 @@ final class ProcessState {
 
     init(record: ProcessRecord, time: Double, initial: Bool, gpuTime: UInt64 = 0, network: NetworkCounters? = nil) {
         self.record = record
+        hasCompleteTaskMetrics = record.stats.map { $0.hasTaskInfo && $0.hasRusage } ?? false
         isInitial = initial
         lastSampleTime = time
         gpuTimeNs = gpuTime
@@ -233,7 +243,10 @@ final class ProcessState {
         gpuTimeNs &+= gpuDelta
         lastGPUTime = gpuTime
         gpu = Double(gpuDelta) / (dt * 1e9) * 100
-        if let old = record.stats, let s = new.stats {
+        let oldStatsAreComplete = record.stats.map { $0.hasTaskInfo && $0.hasRusage } ?? false
+        let newStatsAreComplete = new.stats.map { $0.hasTaskInfo && $0.hasRusage } ?? false
+        hasCompleteTaskMetrics = oldStatsAreComplete && newStatsAreComplete
+        if hasCompleteTaskMetrics, let old = record.stats, let s = new.stats {
             let du = Double(s.userTimeNs &- min(s.userTimeNs, old.userTimeNs))
             let ds = Double(s.systemTimeNs &- min(s.systemTimeNs, old.systemTimeNs))
             let divisor = dt * 1e9 * (scaleToSystem ? Double(max(1, cpuCount)) : 1) / 100
@@ -258,6 +271,16 @@ final class ProcessState {
             cpuKernel = 0
             diskReadRate = 0
             diskWriteRate = 0
+            memoryDelta = 0
+            faultsDelta = 0
+            pageinsDelta = 0
+            contextSwitchesDelta = 0
+            syscallsDelta = 0
+            wakeupsDelta = 0
+            cyclesDelta = 0
+            instructionsDelta = 0
+            messagesDelta = 0
+            power = 0
         }
         if new.uid != record.uid {
             userName = UserNames.name(new.uid)
@@ -267,12 +290,23 @@ final class ProcessState {
         }
         record = new
         lastSampleTime = time
-        cpuHistory.append(cpu)
-        memoryHistory.append(Double(new.stats?.physFootprint ?? 0))
-        ioHistory.append(diskReadRate + diskWriteRate)
+        if hasCompleteTaskMetrics {
+            cpuHistory.append(cpu)
+            memoryHistory.append(Double(new.stats?.physFootprint ?? 0))
+            ioHistory.append(diskReadRate + diskWriteRate)
+            powerHistory.append(power)
+            if taskHistoryHasGap && cpuHistory.count >= cpuHistory.capacity {
+                taskHistoryHasGap = false
+            }
+        } else {
+            taskHistoryHasGap = true
+            cpuHistory = History(capacity: cpuHistory.capacity)
+            memoryHistory = History(capacity: memoryHistory.capacity)
+            ioHistory = History(capacity: ioHistory.capacity)
+            powerHistory = History(capacity: powerHistory.capacity)
+        }
         gpuHistory.append(gpu)
         netHistory.append(netInRate + netOutRate)
-        powerHistory.append(power)
     }
 
     /// Takes nettop's latest counters for the process (nil: no open sockets). Totals only grow:
@@ -363,8 +397,10 @@ public final class ProcessStore: ObservableObject {
 
     @Published public private(set) var revision = 0
     @Published public var paused = false
-    /// Sent on the main thread after each sample's snapshot is published (not after re-filtering).
+    /// Sent on the main thread after a published snapshot includes a completed process sample.
     public let didSample = PassthroughSubject<Void, Never>()
+    /// Emits every completed sample snapshot, including one superseded by a newer view rebuild.
+    public let didSampleSnapshot = PassthroughSubject<[ProcessItem], Never>()
     /// Published snapshot (main thread).
     public private(set) var items: [ProcessKey: ProcessItem] = [:]
     /// The same items by PID; a live process wins a PID over an exited one (see `treeIndex`).
@@ -402,6 +438,16 @@ public final class ProcessStore: ObservableObject {
     public var scaleCPUToSystem = true
     public var treeMode = true {
         didSet { if oldValue != treeMode { rebuild() } }
+    }
+    public var aggregateCollapsedStats = false {
+        didSet { if oldValue != aggregateCollapsedStats { rebuild() } }
+    }
+    public var collapsedProcessKeys = Set<ProcessKey>() {
+        didSet {
+            if aggregateCollapsedStats && oldValue != collapsedProcessKeys {
+                rebuild()
+            }
+        }
     }
     public var filter = ProcessFilterOptions() {
         didSet { if oldValue != filter { rebuild() } }
@@ -459,6 +505,8 @@ public final class ProcessStore: ObservableObject {
         var filter: ProcessFilterOptions
         var highlightFilters: [HighlightFilter]
         var treeMode: Bool
+        var aggregateCollapsedStats: Bool
+        var collapsedProcessKeys: Set<ProcessKey>
         var highlightDuration: TimeInterval
         var interval: TimeInterval
         var scaleCPUToSystem: Bool
@@ -466,9 +514,12 @@ public final class ProcessStore: ObservableObject {
     }
 
     private var currentOptions: BuildOptions {
-        BuildOptions(filter: filter, highlightFilters: highlightFilters, treeMode: treeMode,
-                     highlightDuration: highlightDuration, interval: interval, scaleCPUToSystem: scaleCPUToSystem,
-                     cpuCount: max(1, system.logicalCPUCount))
+        let aggregate = aggregateCollapsedStats && treeMode
+        return BuildOptions(filter: filter, highlightFilters: highlightFilters, treeMode: treeMode,
+                            aggregateCollapsedStats: aggregate,
+                            collapsedProcessKeys: aggregate ? collapsedProcessKeys : [],
+                            highlightDuration: highlightDuration, interval: interval, scaleCPUToSystem: scaleCPUToSystem,
+                            cpuCount: max(1, system.logicalCPUCount))
     }
 
     private struct Snapshot {
@@ -519,8 +570,8 @@ public final class ProcessStore: ObservableObject {
                 self.sampling = false
                 self.lastError = error
                 self.system.update(sys, processes: snapshot.items.values, interfaceBaseline: interfaceBaseline)
-                self.publish(snapshot, generation: gen)
-                self.didSample.send()
+                self.publish(snapshot, generation: gen, includesSample: true)
+                self.didSampleSnapshot.send(Array(snapshot.items.values))
             }
         }
     }
@@ -560,7 +611,7 @@ public final class ProcessStore: ObservableObject {
         }
     }
 
-    private func publish(_ s: Snapshot, generation gen: Int) {
+    private func publish(_ s: Snapshot, generation gen: Int, includesSample: Bool = false) {
         // A newer request (e.g. another keystroke) supersedes this one; its result will follow.
         guard gen == generation else { return }
         items = s.items
@@ -574,6 +625,7 @@ public final class ProcessStore: ObservableObject {
             filterError = s.filterError
         }
         revision &+= 1
+        if includesSample { didSample.send() }
     }
 
     public func item(pid: Int32) -> ProcessItem? {
@@ -770,6 +822,10 @@ public final class ProcessStore: ObservableObject {
             } else {
                 rootList.append(item)
             }
+        }
+
+        if options.aggregateCollapsedStats {
+            ProcessAggregate.assignCollapsed(to: items, children: childMap, keys: options.collapsedProcessKeys)
         }
 
         // Visibility: option filters + search (ancestors of matches stay visible in tree mode).

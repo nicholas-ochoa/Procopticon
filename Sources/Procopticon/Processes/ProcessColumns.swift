@@ -29,39 +29,40 @@ enum ProcessColumns {
 
         cols.append(.number("pid", "PID", width: 60, help: "Process ID", value: { $0.pid }, text: { "\($0.pid)" }))
         var cpu = ProcessColumn.number("cpu", "CPU", width: 55, help: "CPU usage (percent of total system capacity, or of one core — see Settings)",
-                                       value: { shown($0.cpu) }, text: { Fmt.percent($0.cpu) })
-        cpu.attributedText = { cpuPercent($0.cpu) }
+                                       value: { shown($0.tableCPU) }, text: { $0.tableTaskText(Fmt.percent($0.tableCPU)) })
+        cpu.attributedText = { p in p.tableTaskMetricsComplete ? cpuPercent(p.tableCPU) : NSAttributedString() }
         cols.append(cpu)
         cols.append(.number("memory", "Memory", width: 85, help: "Physical footprint: memory attributed to the process, including compressed pages",
-                            value: { $0.stats?.physFootprint ?? 0 }, text: { s($0.stats?.physFootprint) }))
+                            value: { $0.tableStats?.physFootprint ?? 0 }, text: { s($0.tableStats?.physFootprint) }))
         cols.append(.number("ioTotalRate", "Disk rate", width: 80, help: "Disk read + write bytes per second",
-                            value: { $0.ioTotalRate }, text: { Fmt.rate($0.ioTotalRate) }))
+                            value: { $0.tableIOtotalRate }, text: { $0.tableTaskText(Fmt.rate($0.tableIOtotalRate)) }))
         cols.append(.number("gpu", "GPU", width: 55, help: "GPU usage: the share of the GPU's time spent on the process's work",
-                            value: { shown($0.gpu) }, text: { Fmt.percent($0.gpu) }))
+                            value: { shown($0.tableGPU) }, text: { Fmt.percent($0.tableGPU) }))
         cols.append(.number("gpuTime", "GPU time", width: 90, visible: false,
                             help: "GPU time used by the process's open connections to the GPU",
-                            value: { $0.gpuTimeNs }, text: { $0.gpuTimeNs > 0 ? Fmt.duration(nanoseconds: $0.gpuTimeNs) : "" }))
+                            value: { $0.tableGPUTimeNs }, text: { $0.tableGPUTimeNs > 0 ? Fmt.duration(nanoseconds: $0.tableGPUTimeNs) : "" }))
 
         // Network (from nettop: the process's sockets when first seen, plus their traffic since)
         cols.append(.number("netInRate", "Receive rate", width: 85, visible: false, help: "Bytes received per second",
-                            value: { $0.netInRate }, text: { Fmt.rate($0.netInRate) }))
+                            value: { $0.tableNetInRate }, text: { Fmt.rate($0.tableNetInRate) }))
         cols.append(.number("netOutRate", "Send rate", width: 85, visible: false, help: "Bytes sent per second",
-                            value: { $0.netOutRate }, text: { Fmt.rate($0.netOutRate) }))
+                            value: { $0.tableNetOutRate }, text: { Fmt.rate($0.tableNetOutRate) }))
         var netRate = ProcessColumn.number("netRate", "Network rate", width: 160, visible: false,
                                            help: "Receive (↓) and send (↑) rates; sorts by their total",
-                                           value: { $0.netTotalRate }, text: { networkRate($0).string })
+                                           value: { $0.tableNetTotalRate }, text: { networkRate($0).string })
         netRate.attributedText = { networkRate($0) }
         cols.append(netRate)
         cols.append(.number("netIn", "Received bytes", width: 90, visible: false,
                             help: "Data received by the process's sockets: what they had received when Procopticon first saw them, plus everything since",
-                            value: { $0.network?.bytesIn ?? 0 }, text: { s($0.network?.bytesIn) }))
+                            value: { $0.tableNetwork?.bytesIn ?? 0 }, text: { s($0.tableNetwork?.bytesIn) }))
         cols.append(.number("netOut", "Sent bytes", width: 90, visible: false,
                             help: "Data sent by the process's sockets: what they had sent when Procopticon first saw them, plus everything since",
-                            value: { $0.network?.bytesOut ?? 0 }, text: { s($0.network?.bytesOut) }))
+                            value: { $0.tableNetwork?.bytesOut ?? 0 }, text: { s($0.tableNetwork?.bytesOut) }))
         cols.append(.number("netInPackets", "Received packets", width: 90, visible: false, help: "Packets received by the process's sockets",
-                            value: { $0.network?.packetsIn ?? 0 }, text: { c($0.network?.packetsIn) }))
+                            value: { $0.tableNetwork?.packetsIn ?? 0 }, text: { c($0.tableNetwork?.packetsIn) }))
         cols.append(.number("netOutPackets", "Sent packets", width: 90, visible: false, help: "Packets sent by the process's sockets",
-                            value: { $0.network?.packetsOut ?? 0 }, text: { c($0.network?.packetsOut) }))
+                            value: { $0.tableNetwork?.packetsOut ?? 0 }, text: { c($0.tableNetwork?.packetsOut) }))
+
         cols.append(.string("user", "User name", width: 100, help: "The user the process runs as (its effective user)") { $0.userName })
         // Falls back to the process title, so retitled processes (often without a bundle) aren't blank.
         cols.append(.string("description", "Description", width: 180,
@@ -150,75 +151,75 @@ enum ProcessColumns {
         // CPU
         var cpuUser = ProcessColumn.number("cpuUser", "CPU (user)", width: 60, visible: false,
                                            help: "CPU usage running the process's own code (user mode)",
-                                           value: { $0.cpuUser }, text: { Fmt.percent($0.cpuUser) })
-        cpuUser.attributedText = { cpuPercent($0.cpuUser) }
+                                           value: { $0.tableCPUUser }, text: { $0.tableTaskText(Fmt.percent($0.tableCPUUser)) })
+        cpuUser.attributedText = { p in p.tableTaskMetricsComplete ? cpuPercent(p.tableCPUUser) : NSAttributedString() }
         cols.append(cpuUser)
         var cpuKernel = ProcessColumn.number("cpuKernel", "CPU (kernel)", width: 60, visible: false,
                                              help: "CPU usage in the kernel on the process's behalf (system calls, I/O)",
-                                             value: { $0.cpuKernel }, text: { Fmt.percent($0.cpuKernel) })
-        cpuKernel.attributedText = { cpuPercent($0.cpuKernel) }
+                                             value: { $0.tableCPUKernel }, text: { $0.tableTaskText(Fmt.percent($0.tableCPUKernel)) })
+        cpuKernel.attributedText = { p in p.tableTaskMetricsComplete ? cpuPercent(p.tableCPUKernel) : NSAttributedString() }
         cols.append(cpuKernel)
         cols.append(.number("cpuTime", "Total CPU time", width: 100, visible: false,
                             help: "CPU time used since the process started, in user mode and in the kernel",
-                            value: { $0.stats?.totalTimeNs ?? 0 }, text: { t($0.stats?.totalTimeNs) }))
+                            value: { $0.tableStats?.totalTimeNs ?? 0 }, text: { t($0.tableStats?.totalTimeNs) }))
         cols.append(.number("userTime", "User CPU time", width: 100, visible: false,
                             help: "CPU time spent running the process's own code (user mode)",
-                            value: { $0.stats?.userTimeNs ?? 0 }, text: { t($0.stats?.userTimeNs) }))
+                            value: { $0.tableStats?.userTimeNs ?? 0 }, text: { t($0.tableStats?.userTimeNs) }))
         cols.append(.number("kernelTime", "Kernel CPU time", width: 100, visible: false, help: "CPU time spent in the kernel on the process's behalf",
-                            value: { $0.stats?.systemTimeNs ?? 0 }, text: { t($0.stats?.systemTimeNs) }))
+                            value: { $0.tableStats?.systemTimeNs ?? 0 }, text: { t($0.tableStats?.systemTimeNs) }))
         cols.append(.number("pTime", "P-core time", width: 100, visible: false, help: "CPU time spent on performance cores",
-                            value: { $0.stats?.pTimeNs ?? 0 }, text: { t($0.stats?.pTimeNs) }))
+                            value: { $0.tableStats?.pTimeNs ?? 0 }, text: { t($0.tableStats?.pTimeNs) }))
         cols.append(.number("priority", "Base priority", width: 60, visible: false, help: "Base scheduling priority; higher runs first",
                             value: { $0.stats?.priority ?? 0 }, text: { $0.stats.map { "\($0.priority)" } ?? "" }))
         cols.append(.number("nice", "Nice", width: 50, visible: false,
                             help: "Nice value, from −20 (most favored) to 20 (least favored)",
                             value: { $0.record.nice }, text: { "\($0.record.nice)" }))
         cols.append(.number("threads", "Threads", width: 60, visible: false, help: "Number of threads",
-                            value: { $0.stats?.threadCount ?? 0 }, text: { $0.stats.map { "\($0.threadCount)" } ?? "" }))
+                            value: { $0.tableStats?.threadCount ?? 0 }, text: { $0.tableStats.map { "\($0.threadCount)" } ?? "" }))
         cols.append(.number("runningThreads", "Running threads", width: 60, visible: false, help: "Threads running or ready to run",
-                            value: { $0.stats?.runningThreads ?? 0 }, text: { $0.stats.map { "\($0.runningThreads)" } ?? "" }))
+                            value: { $0.tableStats?.runningThreads ?? 0 }, text: { $0.tableStats.map { "\($0.runningThreads)" } ?? "" }))
         cols.append(.number("fds", "Open files", width: 60, visible: false, help: "Number of open file descriptors",
-                            value: { $0.record.fdCount ?? 0 }, text: { $0.record.fdCount.map { "\($0)" } ?? "" }))
+                            value: { $0.tableFDCount ?? 0 }, text: { $0.tableFDCount.map { String($0) } ?? "" }))
         cols.append(.number("cycles", "Cycles", width: 110, visible: false, help: "CPU cycles used since the process started",
-                            value: { $0.stats?.cycles ?? 0 }, text: { $0.stats.map { Fmt.count($0.cycles) } ?? "" }))
+                            value: { $0.tableStats?.cycles ?? 0 }, text: { $0.tableStats.map { Fmt.count($0.cycles) } ?? "" }))
         cols.append(.number("cyclesDelta", "Cycles delta", width: 110, visible: false, help: "CPU cycles used over the last update interval",
-                            value: { $0.cyclesDelta }, text: { $0.cyclesDelta == 0 ? "" : Fmt.count($0.cyclesDelta) }))
+                            value: { $0.tableCyclesDelta }, text: { p in p.tableTaskText(p.tableCyclesDelta == 0 ? "" : Fmt.count(p.tableCyclesDelta)) }))
         cols.append(.number("instructions", "Instructions", width: 110, visible: false, help: "Instructions executed since the process started",
-                            value: { $0.stats?.instructions ?? 0 }, text: { $0.stats.map { Fmt.count($0.instructions) } ?? "" }))
+                            value: { $0.tableStats?.instructions ?? 0 }, text: { $0.tableStats.map { Fmt.count($0.instructions) } ?? "" }))
         cols.append(.number("instructionsDelta", "Instructions delta", width: 110, visible: false,
                             help: "Instructions executed over the last update interval",
-                            value: { $0.instructionsDelta }, text: { $0.instructionsDelta == 0 ? "" : Fmt.count($0.instructionsDelta) }))
+                            value: { $0.tableInstructionsDelta }, text: { p in p.tableTaskText(p.tableInstructionsDelta == 0 ? "" : Fmt.count(p.tableInstructionsDelta)) }))
         cols.append(.number("ipc", "IPC", width: 50, visible: false, help: "Instructions per cycle over the last interval",
-                            value: { ipc($0) }, text: { ipc($0) > 0 ? String(format: "%.2f", ipc($0)) : "" }))
+                            value: { ipc($0) }, text: { p in p.tableTaskText(ipc(p) > 0 ? String(format: "%.2f", ipc(p)) : "") }))
         cols.append(.number("csw", "Context switches", width: 100, visible: false, help: "Context switches since the process started",
-                            value: { $0.stats?.contextSwitches ?? 0 }, text: { $0.stats.map { Fmt.count(Int($0.contextSwitches)) } ?? "" }))
+                            value: { $0.tableStats?.contextSwitches ?? 0 }, text: { $0.tableStats.map { Fmt.count(Int($0.contextSwitches)) } ?? "" }))
         cols.append(.number("cswDelta", "Context switches delta", width: 90, visible: false, help: "Context switches over the last update interval",
-                            value: { $0.contextSwitchesDelta }, text: { Fmt.delta($0.contextSwitchesDelta) }))
+                            value: { $0.tableContextSwitchesDelta }, text: { p in p.tableTaskText(Fmt.delta(p.tableContextSwitchesDelta)) }))
         cols.append(.number("syscalls", "System calls", width: 100, visible: false, help: "System calls (Unix and Mach) since the process started",
-                            value: { $0.stats?.syscalls ?? 0 }, text: { $0.stats.map { Fmt.count(Int($0.syscalls)) } ?? "" }))
+                            value: { $0.tableStats?.syscalls ?? 0 }, text: { $0.tableStats.map { Fmt.count(Int($0.syscalls)) } ?? "" }))
         cols.append(.number("syscallsDelta", "System calls delta", width: 90, visible: false, help: "System calls over the last update interval",
-                            value: { $0.syscallsDelta }, text: { Fmt.delta($0.syscallsDelta) }))
+                            value: { $0.tableSyscallsDelta }, text: { p in p.tableTaskText(Fmt.delta(p.tableSyscallsDelta)) }))
         cols.append(.number("wakeups", "Wake-ups", width: 90, visible: false,
                             help: "Times the process woke a CPU (idle and interrupt wake-ups) since it started",
-                            value: { $0.stats?.wakeups ?? 0 }, text: { $0.stats.map { Fmt.count($0.wakeups) } ?? "" }))
+                            value: { $0.tableStats?.wakeups ?? 0 }, text: { $0.tableStats.map { Fmt.count($0.wakeups) } ?? "" }))
         cols.append(.number("idleWakeups", "Idle wake-ups", width: 90, visible: false,
                             help: "Times the process brought the whole processor out of its idle state since it started; frequent ones cost the most energy",
-                            value: { $0.stats?.idleWakeups ?? 0 }, text: { $0.stats.map { Fmt.count($0.idleWakeups) } ?? "" }))
+                            value: { $0.tableStats?.idleWakeups ?? 0 }, text: { $0.tableStats.map { Fmt.count($0.idleWakeups) } ?? "" }))
         cols.append(.number("interruptWakeups", "Interrupt wake-ups", width: 90, visible: false,
                             help: "Times an interrupt, such as a timer the process set, woke a CPU for it since it started",
-                            value: { $0.stats?.interruptWakeups ?? 0 }, text: { $0.stats.map { Fmt.count($0.interruptWakeups) } ?? "" }))
+                            value: { $0.tableStats?.interruptWakeups ?? 0 }, text: { $0.tableStats.map { Fmt.count($0.interruptWakeups) } ?? "" }))
         cols.append(.number("wakeupsDelta", "Wake-ups delta", width: 80, visible: false, help: "Wake-ups over the last update interval",
-                            value: { $0.wakeupsDelta }, text: { Fmt.delta($0.wakeupsDelta) }))
+                            value: { $0.tableWakeupsDelta }, text: { p in p.tableTaskText(Fmt.delta(p.tableWakeupsDelta)) }))
         cols.append(.number("power", "Power", width: 70, visible: false, help: "Estimated power draw from the kernel energy counters",
-                            value: { $0.power }, text: { Fmt.watts($0.power) }))
+                            value: { $0.tablePower }, text: { p in p.tableTaskText(Fmt.watts(p.tablePower)) }))
         cols.append(.number("averagePower", "Average power", width: 80, visible: false,
                             help: "Estimated power draw averaged since the process started: its energy over its running time",
-                            value: { $0.averagePower }, text: { Fmt.watts($0.averagePower) }))
+                            value: { $0.tableAveragePower }, text: { p in p.tableTaskText(Fmt.watts(p.tableAveragePower)) }))
         cols.append(.number("energy", "Energy", width: 90, visible: false, help: "Total energy consumed since launch",
-                            value: { $0.stats?.energyNj ?? 0 }, text: { e($0.stats?.energyNj) }))
+                            value: { $0.tableStats?.energyNj ?? 0 }, text: { e($0.tableStats?.energyNj) }))
         cols.append(.number("billedEnergy", "Billed energy", width: 90, visible: false,
                             help: "Energy other processes, such as system services, used doing work on this one's behalf since it started; not part of Energy",
-                            value: { $0.stats?.billedEnergy ?? 0 }, text: { e($0.stats?.billedEnergy) }))
+                            value: { $0.tableStats?.billedEnergy ?? 0 }, text: { e($0.tableStats?.billedEnergy) }))
         cols.append(ProcessColumn("preventingSleep", "Preventing Sleep", width: 90, visible: false,
                                   help: "Whether the process keeps the Mac awake with a power assertion: System (the Mac stays awake; the display may sleep) or Display (the display stays on too)",
                                   text: { $0.sleepPrevention?.title ?? "" },
@@ -229,32 +230,32 @@ enum ProcessColumns {
                                   less: { $0.assertions.count < $1.assertions.count }))
         cols.append(.number("messages", "Mach messages", width: 100, visible: false,
                             help: "Mach messages sent and received since the process started",
-                            value: { Int64($0.stats?.messagesSent ?? 0) + Int64($0.stats?.messagesReceived ?? 0) },
-                            text: { p in p.stats.map { Fmt.count(Int($0.messagesSent) + Int($0.messagesReceived)) } ?? "" }))
+                            value: { Int64($0.tableStats?.messagesSent ?? 0) + Int64($0.tableStats?.messagesReceived ?? 0) },
+                            text: { p in p.tableStats.map { Fmt.count(Int($0.messagesSent) + Int($0.messagesReceived)) } ?? "" }))
         cols.append(.number("messagesDelta", "Mach messages delta", width: 90, visible: false,
                             help: "Mach messages sent and received over the last update interval",
-                            value: { $0.messagesDelta }, text: { Fmt.delta($0.messagesDelta) }))
+                            value: { $0.tableMessagesDelta }, text: { p in p.tableTaskText(Fmt.delta(p.tableMessagesDelta)) }))
 
         // Memory
         cols.append(.number("peakMemory", "Peak memory", width: 85, visible: false, help: "Highest memory footprint since the process started",
-                            value: { $0.stats?.lifetimeMaxFootprint ?? 0 }, text: { s($0.stats?.lifetimeMaxFootprint) }))
+                            value: { $0.tableStats?.lifetimeMaxFootprint ?? 0 }, text: { s($0.tableStats?.lifetimeMaxFootprint) }))
         cols.append(.number("memoryDelta", "Memory delta", width: 85, visible: false,
                             help: "Change in memory footprint over the last update interval",
-                            value: { $0.memoryDelta }, text: { $0.memoryDelta == 0 ? "" : Fmt.bytes($0.memoryDelta) }))
+                            value: { $0.tableMemoryDelta }, text: { p in p.tableTaskText(p.tableMemoryDelta == 0 ? "" : Fmt.bytes(p.tableMemoryDelta)) }))
         cols.append(.number("resident", "Resident size", width: 85, visible: false, help: "Physical pages currently resident (includes shared)",
-                            value: { $0.stats?.residentSize ?? 0 }, text: { s($0.stats?.residentSize) }))
+                            value: { $0.tableStats?.residentSize ?? 0 }, text: { s($0.tableStats?.residentSize) }))
         cols.append(.number("virtual", "Virtual size", width: 90, visible: false,
                             help: "Virtual address space the process has reserved; most of it uses no memory",
-                            value: { $0.stats?.virtualSize ?? 0 }, text: { s($0.stats?.virtualSize) }))
+                            value: { $0.tableStats?.virtualSize ?? 0 }, text: { s($0.tableStats?.virtualSize) }))
         cols.append(.number("wired", "Wired memory", width: 85, visible: false,
                             help: "Memory locked in RAM for the process, which can't be paged out or compressed",
-                            value: { $0.stats?.wiredSize ?? 0 }, text: { s($0.stats?.wiredSize) }))
+                            value: { $0.tableStats?.wiredSize ?? 0 }, text: { s($0.tableStats?.wiredSize) }))
         cols.append(.number("compressed", "Compressed", width: 85, visible: false,
                             help: "The part of the process's memory the system has compressed to save space (included in Memory)",
-                            value: { $0.stats?.compressed ?? 0 }, text: { s($0.stats?.compressed) }))
+                            value: { $0.tableStats?.compressed ?? 0 }, text: { s($0.tableStats?.compressed) }))
         cols.append(.number("purgeable", "Purgeable", width: 85, visible: false,
                             help: "Memory the process marked purgeable: caches the system may throw away when memory runs short",
-                            value: { $0.stats?.purgeable ?? 0 }, text: { s($0.stats?.purgeable) }))
+                            value: { $0.tableStats?.purgeable ?? 0 }, text: { s($0.tableStats?.purgeable) }))
         cols.append(.number("memoryLimit", "Memory limit", width: 85, visible: false,
                             help: "The footprint at which the system kills the process to free memory (its jetsam limit); needs Show Details for All Processes",
                             value: { p in p.record.memoryLimitMB.map { $0 < 0 ? Int32.max : $0 } ?? -1 },
@@ -264,31 +265,31 @@ enum ProcessColumns {
                             value: { $0.record.jetsamPriority ?? -1 }, text: { $0.record.jetsamPriority.map { "\($0)" } ?? "" }))
         cols.append(.number("ports", "Mach ports", width: 85, visible: false,
                             help: "Mach ports the process holds (from lsmp). Needs Show Details for All Processes; counted every \(Int(ProcessStore.portCountInterval)) seconds while this column shows",
-                            value: { $0.machPorts ?? -1 }, text: { $0.machPorts.map { Fmt.count($0) } ?? "" }))
+                            value: { $0.tableMachPorts ?? -1 }, text: { $0.tableMachPorts.map { Fmt.count(Int($0)) } ?? "" }))
         cols.append(.number("neural", "Neural Engine memory", width: 85, visible: false, help: "Memory used by the Neural Engine for the process",
-                            value: { $0.stats?.neuralFootprint ?? 0 }, text: { s($0.stats?.neuralFootprint) }))
+                            value: { $0.tableStats?.neuralFootprint ?? 0 }, text: { s($0.tableStats?.neuralFootprint) }))
         cols.append(.number("faults", "Page faults", width: 90, visible: false, help: "Page faults since the process started",
-                            value: { $0.stats?.faults ?? 0 }, text: { $0.stats.map { Fmt.count(Int($0.faults)) } ?? "" }))
+                            value: { $0.tableStats?.faults ?? 0 }, text: { $0.tableStats.map { Fmt.count(Int($0.faults)) } ?? "" }))
         cols.append(.number("faultsDelta", "Page faults delta", width: 80, visible: false, help: "Page faults over the last update interval",
-                            value: { $0.faultsDelta }, text: { Fmt.delta($0.faultsDelta) }))
+                            value: { $0.tableFaultsDelta }, text: { p in p.tableTaskText(Fmt.delta(p.tableFaultsDelta)) }))
         cols.append(.number("pageins", "Page-ins", width: 80, visible: false, help: "Pages read in from disk since the process started",
-                            value: { $0.stats?.pageins ?? 0 }, text: { $0.stats.map { Fmt.count(Int($0.pageins)) } ?? "" }))
+                            value: { $0.tableStats?.pageins ?? 0 }, text: { $0.tableStats.map { Fmt.count(Int($0.pageins)) } ?? "" }))
         cols.append(.number("cowFaults", "Copy-on-write faults", width: 90, visible: false,
                             help: "Copy-on-write faults (writes to shared pages, which then get copied) since the process started",
-                            value: { $0.stats?.cowFaults ?? 0 }, text: { $0.stats.map { Fmt.count(Int($0.cowFaults)) } ?? "" }))
+                            value: { $0.tableStats?.cowFaults ?? 0 }, text: { $0.tableStats.map { Fmt.count(Int($0.cowFaults)) } ?? "" }))
 
         // Disk
         cols.append(.number("diskRead", "Disk read bytes", width: 90, visible: false, help: "Bytes read from disk since the process started",
-                            value: { $0.stats?.diskBytesRead ?? 0 }, text: { s($0.stats?.diskBytesRead) }))
+                            value: { $0.tableStats?.diskBytesRead ?? 0 }, text: { s($0.tableStats?.diskBytesRead) }))
         cols.append(.number("diskWrite", "Disk write bytes", width: 90, visible: false, help: "Bytes written to disk since the process started",
-                            value: { $0.stats?.diskBytesWritten ?? 0 }, text: { s($0.stats?.diskBytesWritten) }))
+                            value: { $0.tableStats?.diskBytesWritten ?? 0 }, text: { s($0.tableStats?.diskBytesWritten) }))
         cols.append(.number("diskReadRate", "Disk read rate", width: 85, visible: false, help: "Bytes read from disk per second",
-                            value: { $0.diskReadRate }, text: { Fmt.rate($0.diskReadRate) }))
+                            value: { $0.tableDiskReadRate }, text: { p in p.tableTaskText(Fmt.rate(p.tableDiskReadRate)) }))
         cols.append(.number("diskWriteRate", "Disk write rate", width: 85, visible: false, help: "Bytes written to disk per second",
-                            value: { $0.diskWriteRate }, text: { Fmt.rate($0.diskWriteRate) }))
+                            value: { $0.tableDiskWriteRate }, text: { p in p.tableTaskText(Fmt.rate(p.tableDiskWriteRate)) }))
         cols.append(.number("logicalWrites", "Logical writes", width: 90, visible: false,
                             help: "Bytes written to files since the process started, counted as they're written rather than as they reach the disk",
-                            value: { $0.stats?.logicalWrites ?? 0 }, text: { s($0.stats?.logicalWrites) }))
+                            value: { $0.tableStats?.logicalWrites ?? 0 }, text: { s($0.tableStats?.logicalWrites) }))
 
         // Time
         cols.append(.number("startTime", "Start time", width: 140, visible: false, help: "When the process started",
@@ -299,44 +300,44 @@ enum ProcessColumns {
         // Graphs
         var cpuGraph = ProcessColumn("cpuHistory", "CPU history", width: 80, visible: false,
                                      help: "CPU usage over the last 120 updates; sorts by current usage",
-                                     text: { _ in "" }, less: { $0.cpu < $1.cpu })
+                                     text: { _ in "" }, less: { $0.tableCPU < $1.tableCPU })
         cpuGraph.kind = .graph
-        cpuGraph.graph = { GraphCellData(values: $0.cpuHistory.ordered, maxValue: 100, color: .systemGreen) }
+        cpuGraph.graph = { GraphCellData(values: $0.tableCPUHistory.ordered, maxValue: 100, color: .systemGreen) }
         cols.append(cpuGraph)
         var memGraph = ProcessColumn("memoryHistory", "Memory history", width: 80, visible: false,
                                      help: "Memory footprint over the last 120 updates; sorts by current footprint",
                                      text: { _ in "" },
-                                     less: { ($0.stats?.physFootprint ?? 0) < ($1.stats?.physFootprint ?? 0) })
+                                     less: { ($0.tableStats?.physFootprint ?? 0) < ($1.tableStats?.physFootprint ?? 0) })
         memGraph.kind = .graph
-        memGraph.graph = { GraphCellData(values: $0.memoryHistory.ordered, maxValue: max(1, $0.memoryHistory.maxValue), color: .systemOrange) }
+        memGraph.graph = { GraphCellData(values: $0.tableMemoryHistory.ordered, maxValue: max(1, $0.tableMemoryHistory.maxValue), color: .systemOrange) }
         cols.append(memGraph)
         var ioGraph = ProcessColumn("ioHistory", "Disk history", width: 80, visible: false,
                                     help: "Disk read + write rate over the last 120 updates; sorts by current rate",
                                     text: { _ in "" },
-                                    less: { $0.ioTotalRate < $1.ioTotalRate })
+                                    less: { $0.tableIOtotalRate < $1.tableIOtotalRate })
         ioGraph.kind = .graph
-        ioGraph.graph = { GraphCellData(values: $0.ioHistory.ordered, maxValue: max(1, $0.ioHistory.maxValue), color: .systemBlue) }
+        ioGraph.graph = { GraphCellData(values: $0.tableIOHistory.ordered, maxValue: max(1, $0.tableIOHistory.maxValue), color: .systemBlue) }
         cols.append(ioGraph)
         var gpuGraph = ProcessColumn("gpuHistory", "GPU history", width: 80, visible: false,
                                      help: "GPU usage over the last 120 updates; sorts by current usage",
-                                     text: { _ in "" }, less: { $0.gpu < $1.gpu })
+                                     text: { _ in "" }, less: { $0.tableGPU < $1.tableGPU })
         gpuGraph.kind = .graph
-        gpuGraph.graph = { GraphCellData(values: $0.gpuHistory.ordered, maxValue: 100, color: .systemIndigo) }
+        gpuGraph.graph = { GraphCellData(values: $0.tableGPUHistory.ordered, maxValue: 100, color: .systemIndigo) }
         cols.append(gpuGraph)
         var netGraph = ProcessColumn("netHistory", "Network history", width: 80, visible: false,
                                      help: "Network receive + send rate over the last 120 updates; sorts by current rate",
                                      text: { _ in "" },
-                                     less: { $0.netTotalRate < $1.netTotalRate })
+                                     less: { $0.tableNetTotalRate < $1.tableNetTotalRate })
         netGraph.kind = .graph
-        netGraph.graph = { GraphCellData(values: $0.netHistory.ordered, maxValue: max(1, $0.netHistory.maxValue), color: .systemTeal) }
+        netGraph.graph = { GraphCellData(values: $0.tableNetHistory.ordered, maxValue: max(1, $0.tableNetHistory.maxValue), color: .systemTeal) }
         cols.append(netGraph)
         var powerGraph = ProcessColumn("powerHistory", "Power history", width: 80, visible: false,
                                        help: "Estimated power draw over the last 120 updates; sorts by current power",
-                                       text: { _ in "" }, less: { $0.power < $1.power })
+                                       text: { _ in "" }, less: { $0.tablePower < $1.tablePower })
         powerGraph.kind = .graph
         // Scaled to the row's own peak, but to no less than 10 mW, so an idle process's stray
         // microwatts don't fill the graph.
-        powerGraph.graph = { GraphCellData(values: $0.powerHistory.ordered, maxValue: max(0.01, $0.powerHistory.maxValue), color: .systemYellow) }
+        powerGraph.graph = { GraphCellData(values: $0.tablePowerHistory.ordered, maxValue: max(0.01, $0.tablePowerHistory.maxValue), color: .systemYellow) }
         cols.append(powerGraph)
 
         applyExportValues(&cols)
@@ -367,29 +368,34 @@ enum ProcessColumns {
             "interruptWakeups", "wakeupsDelta", "power", "averagePower", "energy", "billedEnergy", "messages", "messagesDelta",
             "faults", "faultsDelta", "pageins", "cowFaults",
         ]
+        let fromTaskMetrics: Set<String> = [
+            "cpu", "cpuUser", "cpuKernel", "memoryDelta", "ioTotalRate", "diskReadRate", "diskWriteRate",
+            "cyclesDelta", "instructionsDelta", "ipc", "cswDelta", "syscallsDelta", "wakeupsDelta",
+            "power", "averagePower", "messagesDelta", "faultsDelta",
+        ]
         func seconds(_ ns: UInt64?) -> ExportValue { ns.map { .number(Double($0) / 1e9) } ?? .null }
         func percent(_ v: Double) -> ExportValue { .number((v * 100).rounded() / 100) }
         let overrides: [String: (ProcessItem) -> ExportValue] = [
-            "cpu": { percent($0.cpu) },
-            "cpuUser": { percent($0.cpuUser) },
-            "cpuKernel": { percent($0.cpuKernel) },
-            "gpu": { percent($0.gpu) },
-            "cpuTime": { seconds($0.stats?.totalTimeNs) },
-            "userTime": { seconds($0.stats?.userTimeNs) },
-            "kernelTime": { seconds($0.stats?.systemTimeNs) },
-            "pTime": { seconds($0.stats?.pTimeNs) },
-            "gpuTime": { seconds($0.gpuTimeNs) },
-            "energy": { p in p.stats.map { .number(Double($0.energyNj) / 1e9) } ?? .null },
-            "billedEnergy": { p in p.stats.map { .number(Double($0.billedEnergy) / 1e9) } ?? .null },
+            "cpu": { percent($0.tableCPU) },
+            "cpuUser": { percent($0.tableCPUUser) },
+            "cpuKernel": { percent($0.tableCPUKernel) },
+            "gpu": { percent($0.tableGPU) },
+            "cpuTime": { seconds($0.tableStats?.totalTimeNs) },
+            "userTime": { seconds($0.tableStats?.userTimeNs) },
+            "kernelTime": { seconds($0.tableStats?.systemTimeNs) },
+            "pTime": { seconds($0.tableStats?.pTimeNs) },
+            "gpuTime": { seconds($0.tableGPUTimeNs) },
+            "energy": { p in p.tableStats.map { .number(Double($0.energyNj) / 1e9) } ?? .null },
+            "billedEnergy": { p in p.tableStats.map { .number(Double($0.billedEnergy) / 1e9) } ?? .null },
             "startTime": { .string(Date(timeIntervalSince1970: $0.record.startTime).formatted(.iso8601)) },
             "runningTime": { .number(((Date().timeIntervalSince1970 - $0.record.startTime) * 1000).rounded() / 1000) },
             "responsible": { p in p.record.responsiblePid.map { .integer(Int64($0)) } ?? .null },
-            "fds": { p in p.record.fdCount.map { .integer(Int64($0)) } ?? .null },
-            "compressed": { p in p.stats?.compressed.map { .integer(Int64($0)) } ?? .null },
-            "purgeable": { p in p.stats?.purgeable.map { .integer(Int64($0)) } ?? .null },
+            "fds": { p in p.tableFDCount.map { .integer($0) } ?? .null },
+            "compressed": { p in p.tableStats?.compressed.map { .integer(Int64($0)) } ?? .null },
+            "purgeable": { p in p.tableStats?.purgeable.map { .integer(Int64($0)) } ?? .null },
             "memoryLimit": { p in p.record.memoryLimitMB.flatMap { $0 < 0 ? nil : .integer(Int64($0)) } ?? .null },
             "jetsamPriority": { p in p.record.jetsamPriority.map { .integer(Int64($0)) } ?? .null },
-            "ports": { p in p.machPorts.map { .integer(Int64($0)) } ?? .null },
+            "ports": { p in p.tableMachPorts.map { .integer($0) } ?? .null },
         ]
         for i in cols.indices {
             let id = cols[i].id
@@ -398,7 +404,11 @@ enum ProcessColumns {
                 cols[i].exportValue = override
             }
             if fromStats.contains(id), let export = cols[i].exportValue {
-                cols[i].exportValue = { $0.stats == nil ? .null : export($0) }
+                let needsTaskMetrics = fromTaskMetrics.contains(id)
+                cols[i].exportValue = { p in
+                    guard p.tableStats != nil, !needsTaskMetrics || p.tableTaskMetricsComplete else { return .null }
+                    return export(p)
+                }
             }
         }
     }
@@ -446,14 +456,14 @@ enum ProcessColumns {
     /// "↓ 1.4 MB/s  ↑ 56 KB/s" with colored arrows, or empty when there's no traffic.
     private static func networkRate(_ p: ProcessItem) -> NSAttributedString {
         let text = NSMutableAttributedString()
-        guard p.netInRate > 0 || p.netOutRate > 0 else { return text }
+        guard p.tableNetInRate > 0 || p.tableNetOutRate > 0 else { return text }
         func part(_ arrow: String, _ color: NSColor, _ rate: Double) {
             text.append(NSAttributedString(string: arrow + " ", attributes: [.foregroundColor: color]))
             text.append(NSAttributedString(string: Fmt.rate(rate).ifEmpty("0 B/s")))
         }
-        part("↓", .systemCyan, p.netInRate)
+        part("↓", .systemCyan, p.tableNetInRate)
         text.append(NSAttributedString(string: "  "))
-        part("↑", .systemRed, p.netOutRate)
+        part("↑", .systemRed, p.tableNetOutRate)
         return text
     }
 
@@ -494,6 +504,6 @@ enum ProcessColumns {
     }
 
     private static func ipc(_ p: ProcessItem) -> Double {
-        p.cyclesDelta > 0 ? Double(p.instructionsDelta) / Double(p.cyclesDelta) : 0
+        p.tableCyclesDelta > 0 ? Double(p.tableInstructionsDelta) / Double(p.tableCyclesDelta) : 0
     }
 }

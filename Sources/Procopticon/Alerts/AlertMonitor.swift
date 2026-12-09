@@ -20,9 +20,9 @@ final class AlertMonitor {
     static let maxPerMinute = 5
 
     func start() {
-        subscription = ProcessStore.shared.didSample
+        subscription = ProcessStore.shared.didSampleSnapshot
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.evaluate() }
+            .sink { [weak self] items in self?.evaluate(items: items) }
         settingsSubscription = AppSettings.shared.$alertRules
             .receive(on: RunLoop.main)
             .sink { [weak self] rules in
@@ -37,10 +37,9 @@ final class AlertMonitor {
         Notifier.shared.requestAuthorization()
     }
 
-    private func evaluate() {
-        let store = ProcessStore.shared
+    private func evaluate(items: [ProcessItem]) {
         let now = Date()
-        let alerts = evaluator.evaluate(AppSettings.shared.alertRules, items: Array(store.items.values),
+        let alerts = evaluator.evaluate(AppSettings.shared.alertRules, items: items,
                                         cpuScale: Self.cpuScale, now: now)
         for alert in alerts {
             let (title, body) = Self.message(alert.rule, alert.item, heldFor: alert.heldFor)

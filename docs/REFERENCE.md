@@ -26,6 +26,8 @@
 
 The main window shows a live process tree. Applications are listed by their actual app names (for example, Parallels Desktop instead of `prl_client_app`). XPC services and other helpers launched on an application's behalf are grouped under that application, similar to Activity Monitor.
 
+Use *View ▸ Roll Up Child Stats When Collapsed* to show combined metrics from a process and its descendants on collapsed parent rows. The option is off by default; expanded rows show each process separately.
+
 ### Columns
 
 There are roughly 100 available columns. Most are hidden by default; right-click a column header to pick the ones you want. Hover over a truncated value to see it in full.

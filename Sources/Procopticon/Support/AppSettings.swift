@@ -12,6 +12,7 @@ final class AppSettings: ObservableObject {
     @Published var highlightDuration: Double { didSet { save("highlightDuration", highlightDuration); apply() } }
     @Published var cpuScaleToSystem: Bool { didSet { save("cpuScaleToSystem", cpuScaleToSystem); apply() } }
     @Published var treeView: Bool { didSet { save("treeView", treeView); apply() } }
+    @Published var aggregateCollapsedStats: Bool { didSet { save("aggregateCollapsedStats", aggregateCollapsedStats); apply() } }
     @Published var confirmActions: Bool { didSet { save("confirmActions", confirmActions) } }
     /// The kinds of action whose confirmation was dismissed with "Don't ask again" (see `Alerts.confirm`).
     @Published var suppressedConfirmations: Set<String> {
@@ -152,6 +153,7 @@ final class AppSettings: ObservableObject {
         highlightDuration = d("highlightDuration", 2.0)
         cpuScaleToSystem = b("cpuScaleToSystem", true)
         treeView = b("treeView", true)
+        aggregateCollapsedStats = b("aggregateCollapsedStats", false)
         confirmActions = b("confirmActions", true)
         suppressedConfirmations = Set(defaults.stringArray(forKey: "suppressedConfirmations") ?? [])
         showMenuBarExtra = b("showMenuBarExtra", true)
@@ -256,6 +258,7 @@ final class AppSettings: ObservableObject {
         store.highlightDuration = highlightDuration
         store.scaleCPUToSystem = cpuScaleToSystem
         store.treeMode = treeView
+        store.aggregateCollapsedStats = aggregateCollapsedStats
         var f = store.filter
         f.hideOtherUsers = hideOtherUsers
         f.hideSystemProcesses = hideSystemProcesses

@@ -125,6 +125,7 @@ struct OutlineTable<Item>: NSViewRepresentable {
     var onDoubleClick: ((Item) -> Void)?
     var onSelectionChange: (([Item]) -> Void)?
     var onDeleteKey: (([Item]) -> Void)?
+    var onCollapsedKeysChange: ((Set<AnyHashable>) -> Void)?
     var defaultSort: (column: String, ascending: Bool)?
     var expandByDefault = true
     var rowHeight: CGFloat = 20
@@ -886,8 +887,12 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
     /// their state, so this waits until the sets have clearly outgrown the list.
     private func pruneExpansionState() {
         guard collapsed.count + expandedExplicitly.count > 2 * nodes.count + 1024 else { return }
+        let oldCollapsed = collapsed
         collapsed = collapsed.filter { nodes[$0] != nil }
         expandedExplicitly = expandedExplicitly.filter { nodes[$0] != nil }
+        if oldCollapsed != collapsed {
+            parent.onCollapsedKeysChange?(collapsed)
+        }
     }
 
     func refreshVisibleRows() {
@@ -1055,6 +1060,7 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         if let node = notification.userInfo?["NSObject"] as? OutlineNode<Item> {
             collapsed.insert(node.key)
             expandedExplicitly.remove(node.key)
+            refreshCollapsedRow(node)
         }
         scheduleRestripe()
     }
@@ -1063,8 +1069,17 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         if let node = notification.userInfo?["NSObject"] as? OutlineNode<Item> {
             collapsed.remove(node.key)
             expandedExplicitly.insert(node.key)
+            refreshCollapsedRow(node)
         }
         scheduleRestripe()
+    }
+
+    private func refreshCollapsedRow(_ node: OutlineNode<Item>) {
+        guard let outline else { return }
+        let row = outline.row(forItem: node)
+        guard row >= 0, outline.numberOfColumns > 0 else { return }
+        outline.reloadData(forRowIndexes: IndexSet(integer: row),
+                           columnIndexes: IndexSet(integersIn: 0..<outline.numberOfColumns))
     }
 
     private var restripeScheduled = false
@@ -1074,8 +1089,10 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         guard !restripeScheduled else { return }
         restripeScheduled = true
         DispatchQueue.main.async { [weak self] in
-            self?.restripeScheduled = false
-            self?.restripe()
+            guard let self else { return }
+            self.restripeScheduled = false
+            self.restripe()
+            self.parent.onCollapsedKeysChange?(self.collapsed)
         }
     }
 

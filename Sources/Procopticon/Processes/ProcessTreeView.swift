@@ -88,6 +88,9 @@ struct ProcessTreeView: View {
             onDoubleClick: { PropertiesWindow.open($0) },
             onSelectionChange: { ProcessSelection.shared.items = $0 },
             onDeleteKey: { ProcessActions.terminate($0) },
+            onCollapsedKeysChange: { keys in
+                store.collapsedProcessKeys = Set(keys.compactMap { $0.base as? ProcessKey })
+            },
             controller: ProcessSelection.shared.table,
             font: settings.processListFont,
             iconSize: settings.processListIconSize,
