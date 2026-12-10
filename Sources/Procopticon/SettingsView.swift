@@ -32,7 +32,7 @@ enum SettingsTab: String, CaseIterable {
         switch self {
         case .general: return NSSize(width: 620, height: 620)
         case .appearance: return NSSize(width: 620, height: 500)
-        case .filters: return NSSize(width: 620, height: 600)
+        case .filters: return NSSize(width: 720, height: 640)
         case .highlighting: return NSSize(width: 620, height: 640)
         case .alerts: return NSSize(width: 720, height: 560)
         case .privileges: return NSSize(width: 620, height: 380)

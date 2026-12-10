@@ -328,8 +328,9 @@ public struct ProcessFilterOptions: Equatable {
     public var hideOtherUsers = false
     public var hideSystemProcesses = false
     public var hideAppleProcesses = false
-    /// Hides Apple-signed processes except those attributed to non-Apple-signed apps.
-    public var hideAppleProcessesExceptThirdPartyApps = false
+    /// With `hideAppleProcesses`, the Apple-signed processes that were started by, or work for,
+    /// software that isn't Apple's stay listed. It narrows nothing by itself.
+    public var keepAppleProcessesOfThirdParties = false
     public var hideZombies = false
     /// How the text matches (in `.text`, `/pattern/` is a regular expression all the same).
     public var mode = SearchMode.text
@@ -344,8 +345,7 @@ public struct ProcessFilterOptions: Equatable {
     /// True when any option (other than the mode) narrows the list.
     public var isFiltering: Bool {
         !text.trimmingCharacters(in: .whitespaces).isEmpty || hideOtherUsers || hideSystemProcesses
-            || hideAppleProcesses || hideAppleProcessesExceptThirdPartyApps || hideZombies
-            || onlyApplications || onlyNotResponding || focus != nil
+            || hideAppleProcesses || hideZombies || onlyApplications || onlyNotResponding || focus != nil
     }
 
     public init() {}
@@ -444,11 +444,12 @@ public final class ProcessStore: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshNow() }
             .store(in: &cancellables)
+        // Signatures are read in the background. While updates are paused no refresh would apply
+        // the ones that arrive, so the Apple filter would go on showing what it should hide.
         NotificationCenter.default.publisher(for: SigningCache.didUpdateNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, self.paused,
-                      self.filter.hideAppleProcesses || self.filter.hideAppleProcessesExceptThirdPartyApps else { return }
+                guard let self, self.paused, self.filter.hideAppleProcesses else { return }
                 self.rebuild()
             }
             .store(in: &cancellables)
@@ -771,6 +772,11 @@ public final class ProcessStore: ObservableObject {
 
         let focused = f.focus.map { Self.subtree(of: $0, in: items.values, byPid: byPid) }
 
+        var thirdPartyAbove: [ProcessKey: Bool] = [:]
+        func worksForThirdParty(_ item: ProcessItem) -> Bool {
+            Self.worksForThirdParty(item, in: byPid, known: &thirdPartyAbove, isAppleSigned: Self.knownAppleSigning)
+        }
+
         func passesOptions(_ item: ProcessItem) -> Bool {
             if let focused, !focused.contains(item.key) { return false }
             let r = item.record
@@ -779,13 +785,8 @@ public final class ProcessStore: ObservableObject {
             if f.hideZombies, r.isZombie { return false }
             if f.onlyNotResponding, !item.isNotResponding { return false }
             if f.onlyApplications, !belongsToApp(item) { return false }
-            if f.hideAppleProcesses, let s = item.signing, s.isAppleSigned { return false }
-            if f.hideAppleProcessesExceptThirdPartyApps,
-               Self.shouldHideAppleSignedProcess(
-                   item,
-                   byPid: byPid,
-                   isAppleSigned: Self.knownAppleSigning
-               ) {
+            if f.hideAppleProcesses, let s = item.signing, s.isAppleSigned,
+               !(f.keepAppleProcessesOfThirdParties && worksForThirdParty(item)) {
                 return false
             }
             return true
@@ -900,23 +901,54 @@ public final class ProcessStore: ObservableObject {
         return Set(inside.compactMap { $0.value ? $0.key : nil })
     }
 
-    /// Policy for the exception-aware Apple filter.
-    /// A known non-Apple responsible app keeps the process visible; missing ownership or signing stays hidden.
+    /// Whether a process is Apple-signed, or nil while its signature hasn't been read or can't be.
     private static func knownAppleSigning(of item: ProcessItem) -> Bool? {
         guard let signing = item.signing, signing.status != .unknown else { return nil }
         return signing.isAppleSigned
     }
 
-    static func shouldHideAppleSignedProcess(
-        _ item: ProcessItem,
-        byPid: [Int32: ProcessItem],
-        isAppleSigned: (ProcessItem) -> Bool?
-    ) -> Bool {
-        guard isAppleSigned(item) == true else { return false }
-        let owner = responsibleProcess(of: item, in: byPid) ?? item
-        return isAppleSigned(owner) ?? true
+    /// True when `item` was started by, or works for, software that isn't Apple's: a web view's
+    /// content process, an XPC service launchd runs for an app, a shell a third-party tool
+    /// started. The processes it answers to are the ones above it in the tree and, at each of
+    /// them, the process macOS holds responsible, which a real parent other than launchd hides
+    /// from the tree. One of them has to be known not to be Apple-signed; a signature that isn't
+    /// known decides nothing, and the walk goes on past it.
+    ///
+    /// `known` holds the answers found so far, so each chain is walked once per rebuild.
+    static func worksForThirdParty(_ item: ProcessItem, in byPid: [Int32: ProcessItem],
+                                   known: inout [ProcessKey: Bool],
+                                   isAppleSigned: (ProcessItem) -> Bool?) -> Bool {
+        var chain: [ProcessKey] = []
+        var node: ProcessItem? = item
+        var result = false
+        while let n = node {
+            if let answer = known[n.key] {
+                result = answer
+                break
+            }
+            chain.append(n.key)
+            let parent = treeParent(of: n, in: byPid)
+            if let parent, isAppleSigned(parent) == false {
+                result = true
+                break
+            }
+            if let responsible = responsibleProcess(of: n, in: byPid), responsible !== parent,
+               isAppleSigned(responsible) == false {
+                result = true
+                break
+            }
+            // A parent may have started in the same microsecond, so the links alone don't rule
+            // out a cycle; the limit does.
+            node = chain.count < 512 ? parent : nil
+        }
+        for key in chain {
+            known[key] = result
+        }
+        return result
     }
 
+    /// The process macOS holds responsible for `item`, when it is another one that started
+    /// before it. A reused PID that started later isn't it.
     private static func responsibleProcess(of item: ProcessItem, in byPid: [Int32: ProcessItem]) -> ProcessItem? {
         guard let pid = item.record.responsiblePid,
               pid != item.pid,
@@ -924,7 +956,6 @@ public final class ProcessStore: ObservableObject {
               process.record.startMicros < item.record.startMicros else { return nil }
         return process
     }
-
 
     /// The process `item` is listed under in the tree. Like Activity Monitor, that is the
     /// process that started it, except that processes launchd started on another's behalf (XPC

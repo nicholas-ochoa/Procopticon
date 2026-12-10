@@ -15,8 +15,9 @@ struct SavedFilter: Codable, Identifiable, Hashable {
     var onlyMine = false
     var hideSystem = false
     var hideApple = false
-    /// Optional so filters saved before it existed still decode; nil means off.
-    var hideAppleExceptThirdPartyApps: Bool?
+    /// With `hideApple`, keeps the Apple-signed processes that work for software that isn't
+    /// Apple's. Optional so filters saved before it existed still decode; nil means off.
+    var keepAppleOfThirdParties: Bool?
     var hideZombies = false
     /// Optional so filters saved before it existed still decode; nil means off.
     var onlyNotResponding: Bool?
@@ -44,12 +45,16 @@ struct SavedFilter: Codable, Identifiable, Hashable {
         return f
     }
 
+    /// Whether Apple-signed processes that work for third-party software stay listed. Only a
+    /// filter that hides Apple-signed processes has any to keep.
+    var keepsAppleOfThirdParties: Bool { hideApple && keepAppleOfThirdParties == true }
+
     /// Same filtering effect, ignoring identity, name and view mode.
     func matchesState(of other: SavedFilter) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines) == other.text.trimmingCharacters(in: .whitespacesAndNewlines)
             && searchMode == other.searchMode && onlyApplications == other.onlyApplications && onlyMine == other.onlyMine
             && hideSystem == other.hideSystem && hideApple == other.hideApple && hideZombies == other.hideZombies
-            && (hideAppleExceptThirdPartyApps ?? false) == (other.hideAppleExceptThirdPartyApps ?? false)
+            && keepsAppleOfThirdParties == other.keepsAppleOfThirdParties
             && (onlyNotResponding ?? false) == (other.onlyNotResponding ?? false)
     }
 
@@ -60,8 +65,7 @@ struct SavedFilter: Codable, Identifiable, Hashable {
         if onlyApplications { parts.append("apps") }
         if onlyMine { parts.append("mine") }
         if hideSystem { parts.append("no system") }
-        if hideApple { parts.append("no Apple") }
-        if hideAppleExceptThirdPartyApps == true { parts.append("no Apple except third-party app services") }
+        if hideApple { parts.append(keepsAppleOfThirdParties ? "no Apple except helpers" : "no Apple") }
         if hideZombies { parts.append("no zombies") }
         if onlyNotResponding == true { parts.append("not responding") }
         if let treeView { parts.append(treeView ? "tree" : "list") }
@@ -71,7 +75,7 @@ struct SavedFilter: Codable, Identifiable, Hashable {
     static let defaults: [SavedFilter] = [
         SavedFilter(name: "My Applications", onlyApplications: true, onlyMine: true),
         SavedFilter(name: "Third-Party Processes", hideApple: true),
-        SavedFilter(name: "Third-Party Processes + Apple Services", hideAppleExceptThirdPartyApps: true),
+        SavedFilter(name: "Third-Party & Their Helpers", hideApple: true, keepAppleOfThirdParties: true),
         SavedFilter(name: "Root Processes", text: "/^root$/", treeView: false),
         SavedFilter(name: "Helpers & XPC Services", text: "\\.xpc/|helper", regex: true, mode: .regex),
         SavedFilter(name: "Busy or Large", text: "cpu > 25 || memory > 1 * GB", mode: .javascript),
@@ -83,7 +87,8 @@ extension AppSettings {
     func currentFilter(name: String = "Untitled Filter") -> SavedFilter {
         SavedFilter(name: name, text: ProcessStore.shared.filter.text, regex: searchUsesRegex, mode: processSearchMode,
                     onlyApplications: onlyApplications, onlyMine: hideOtherUsers, hideSystem: hideSystemProcesses,
-                    hideApple: hideAppleProcesses, hideAppleExceptThirdPartyApps: hideAppleProcessesExceptThirdPartyApps,
+                    hideApple: hideAppleProcesses,
+                    keepAppleOfThirdParties: hideAppleProcesses && keepAppleProcessesOfThirdParties ? true : nil,
                     hideZombies: hideZombies, onlyNotResponding: onlyNotResponding, treeView: nil)
     }
 
@@ -93,7 +98,10 @@ extension AppSettings {
         hideOtherUsers = f.onlyMine
         hideSystemProcesses = f.hideSystem
         hideAppleProcesses = f.hideApple
-        hideAppleProcessesExceptThirdPartyApps = f.hideAppleExceptThirdPartyApps ?? false
+        // A filter that shows Apple-signed processes says nothing about which to keep.
+        if f.hideApple {
+            keepAppleProcessesOfThirdParties = f.keepsAppleOfThirdParties
+        }
         hideZombies = f.hideZombies
         onlyNotResponding = f.onlyNotResponding ?? false
         if let tree = f.treeView {
@@ -121,8 +129,48 @@ extension AppSettings {
 private extension SavedFilter {
     var isNonTrivial: Bool {
         !text.trimmingCharacters(in: .whitespaces).isEmpty || onlyApplications || onlyMine || hideSystem || hideApple || hideZombies
-            || hideAppleExceptThirdPartyApps == true
             || onlyNotResponding == true
+    }
+}
+
+/// What the list does with Apple-signed processes: the choices in the Apple-Signed Processes
+/// submenu of the View and Filters menus.
+enum AppleProcessFilter: CaseIterable {
+    case showAll, hideAll, hideUnlessUsedByThirdParties
+
+    static let menuTitle = "Apple-Signed Processes"
+
+    var title: String {
+        switch self {
+        case .showAll: return "Show All"
+        case .hideAll: return "Hide All"
+        case .hideUnlessUsedByThirdParties: return "Hide Unless Used by Third-Party Apps"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .showAll: return "List Apple-signed processes"
+        case .hideAll: return "Hide every Apple-signed process"
+        case .hideUnlessUsedByThirdParties: return Self.unlessUsedHelp
+        }
+    }
+
+    static let unlessUsedHelp = "Hide Apple-signed processes, except the ones started by, or working for, software that isn't "
+        + "Apple's, such as an app's web content processes and XPC services, or the shell a third-party terminal runs"
+}
+
+extension AppSettings {
+    /// The two settings behind the Apple-Signed Processes submenu, as its one choice.
+    var appleProcessFilter: AppleProcessFilter {
+        get { !hideAppleProcesses ? .showAll : keepAppleProcessesOfThirdParties ? .hideUnlessUsedByThirdParties : .hideAll }
+        set {
+            // Which to keep first, so the list isn't rebuilt once with the other choice.
+            if newValue != .showAll {
+                keepAppleProcessesOfThirdParties = newValue == .hideUnlessUsedByThirdParties
+            }
+            hideAppleProcesses = newValue != .showAll
+        }
     }
 }
 
@@ -203,7 +251,7 @@ struct SavedFiltersSettings: View {
             }
             .background(.quinary, in: RoundedRectangle(cornerRadius: 10))
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .frame(width: 210)
+            .frame(width: 230)
             .padding([.leading, .vertical], 20)
 
             Group {
@@ -294,11 +342,19 @@ struct SavedFilterEditor: View {
                 Toggle("Only GUI applications and their child processes", isOn: $filter.onlyApplications)
                 Toggle("Only my processes", isOn: $filter.onlyMine)
                 Toggle("Hide root & system processes", isOn: $filter.hideSystem)
-                Toggle("Hide Apple-signed processes", isOn: $filter.hideApple)
-                Toggle("Hide Apple-signed processes except those owned by third-party apps", isOn: Binding(
-                    get: { filter.hideAppleExceptThirdPartyApps ?? false },
-                    set: { filter.hideAppleExceptThirdPartyApps = $0 ? true : nil }))
-                    .help("Keeps Apple-signed processes visible when macOS attributes them to a non-Apple-signed app.")
+                // One row, so no divider comes between the filter and the option that changes it.
+                VStack(spacing: 8) {
+                    Toggle("Hide Apple-signed processes", isOn: $filter.hideApple)
+                    Toggle(isOn: Binding(
+                        get: { filter.keepsAppleOfThirdParties },
+                        set: { filter.keepAppleOfThirdParties = $0 ? true : nil })) {
+                        Label("Unless used by third-party apps", systemImage: "arrow.turn.down.right")
+                            .foregroundStyle(filter.hideApple ? .secondary : .tertiary)
+                    }
+                    .padding(.leading, 12)
+                    .disabled(!filter.hideApple)
+                    .help(AppleProcessFilter.unlessUsedHelp)
+                }
                 Toggle("Hide zombie processes", isOn: $filter.hideZombies)
                 Toggle("Only applications that aren't responding", isOn: Binding(
                     get: { filter.onlyNotResponding ?? false },

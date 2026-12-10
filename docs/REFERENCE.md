@@ -71,7 +71,8 @@ The toolbar narrows the list:
 - **Apps** shows GUI applications and the processes they started.
 - **Mine** shows only your processes.
 - **Tree/List** switches between the process hierarchy and a flat list.
-- **Filters** can hide root/system, Apple-signed, or zombie processes, or show only unresponsive applications (*Only Applications Not Responding*). A separate Apple filter keeps Apple-signed processes attributed to non-Apple apps visible.
+- **Filters** can hide root/system, Apple-signed, or zombie processes, or show only unresponsive applications (*Only Applications Not Responding*).
+  - The *Apple-Signed Processes* submenu, also in the *View* menu, has three choices: *Show All*, *Hide All* and *Hide Unless Used by Third-Party Apps*. The last hides Apple-signed processes except the ones started by, or working for, software that isn't Apple's: an app's web content processes and XPC services, or the shell a third-party terminal runs. A process counts when any process above it in the tree, or the process macOS holds responsible for one of them, is known not to be Apple-signed. This way a third-party app's row, and its total when collapsed, includes the Apple helpers doing its work. In a saved filter it is *Unless used by third-party apps*, under *Hide Apple-signed processes*.
 
 With filters active, the status bar displays *Showing N of M* and a **Clear Filters** link.
 
@@ -305,7 +306,7 @@ An optional menu bar graph shows CPU, memory, network, or disk usage. Clicking i
 
 The toolbar can be rearranged with *View ▸ Customize Toolbar…*. Its default groups are Quick Filters, Updates, Tools, and Privileges. The customization palette also includes Process Actions, Inspection Windows, Files & Programs, individual buttons such as Refresh and Settings, spacers, and the search field.
 
-*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, or Dark appearance there or from *View ▸ Appearance*. Process filters are available in *View* and the toolbar's *Filters* menu; both include the Apple-signed option that preserves services attributed to third-party apps. The *View* menu also offers a flat list.
+*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, or Dark appearance there or from *View ▸ Appearance*. The process filters are in the *View* menu and the toolbar's *Filters* menu, not in Settings; the choice between a tree and a flat list is in *View* and in *Settings ▸ General*.
 
 ## Privileges
 

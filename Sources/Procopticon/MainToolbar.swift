@@ -322,7 +322,7 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         return item
     }
 
-    private static let filtersHelp = "More filters (hide system, Apple-signed or zombie processes, keep Apple-signed processes attributed to third-party apps visible, show hung applications) and your saved filters"
+    private static let filtersHelp = "More filters (hide system, Apple-signed or zombie processes, show hung applications) and your saved filters"
 
     /// A group whose buttons stay pressed in while what they stand for is on. Which are on is set
     /// from the settings (see `refresh`), never left to the clicks.
@@ -466,7 +466,6 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
     private var quickFilterStates: [Bool] {
         let settings = AppSettings.shared
         let filtering = settings.hideSystemProcesses || settings.hideAppleProcesses || settings.hideZombies || settings.onlyNotResponding
-            || settings.hideAppleProcessesExceptThirdPartyApps
             || settings.activeSavedFilter != nil || ProcessSelection.shared.focused != nil
         return [settings.onlyApplications, settings.hideOtherUsers, !settings.treeView, settings.treeView, filtering]
     }
@@ -582,16 +581,19 @@ final class FiltersMenuSource: NSObject, NSMenuDelegate {
     static func makeMenu() -> NSMenu {
         let settings = AppSettings.shared
         let menu = NSMenu()
-        func toggle(_ title: String, _ keyPath: ReferenceWritableKeyPath<AppSettings, Bool>,
-                    toolTip: String? = nil) {
-            let item = menu.add(title, state: settings[keyPath: keyPath] ? .on : .off) { settings[keyPath: keyPath].toggle() }
-            item.toolTip = toolTip
+        func toggle(_ title: String, _ keyPath: ReferenceWritableKeyPath<AppSettings, Bool>) {
+            menu.add(title, state: settings[keyPath: keyPath] ? .on : .off) { settings[keyPath: keyPath].toggle() }
         }
         toggle("Hide Root & System Processes", \.hideSystemProcesses)
-        toggle("Hide Apple-Signed Processes", \.hideAppleProcesses)
-        toggle("Hide Apple-Signed Processes Except Those Owned by Third-Party Apps",
-               \.hideAppleProcessesExceptThirdPartyApps,
-               toolTip: "Keeps Apple-signed processes visible when macOS attributes them to a non-Apple-signed app.")
+        let appleMenu = NSMenu()
+        for choice in AppleProcessFilter.allCases {
+            appleMenu.add(choice.title, state: settings.appleProcessFilter == choice ? .on : .off) {
+                settings.appleProcessFilter = choice
+            }.toolTip = choice.help
+        }
+        let apple = NSMenuItem(title: AppleProcessFilter.menuTitle, action: nil, keyEquivalent: "")
+        apple.submenu = appleMenu
+        menu.addItem(apple)
         toggle("Hide Zombie Processes", \.hideZombies)
         menu.addItem(.separator())
         toggle("Only Applications", \.onlyApplications)

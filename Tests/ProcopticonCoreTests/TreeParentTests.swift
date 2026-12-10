@@ -14,69 +14,106 @@ final class TreeParentTests: XCTestCase {
         return ProcessItem(state)
     }
 
-    func testAppleSignedProcessOwnedByThirdPartyAppRemainsVisible() {
-        let app = item(800, ppid: 1, responsible: 800, start: 10)
-        let service = item(801, ppid: 1, responsible: 800, start: 11)
-        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
-        XCTAssertFalse(ProcessStore.shouldHideAppleSignedProcess(
-            service, byPid: byPid, isAppleSigned: { $0.pid == service.pid }
-        ))
+    /// Whether `item` works for third-party software, when the processes with the PIDs in
+    /// `thirdParty` aren't Apple-signed, those in `unknown` have no known signature and the rest
+    /// are Apple-signed.
+    private func worksForThirdParty(_ item: ProcessItem, among all: [ProcessItem], thirdParty: Set<Int32>,
+                                    unknown: Set<Int32> = []) -> Bool {
+        var known: [ProcessKey: Bool] = [:]
+        return ProcessStore.worksForThirdParty(item, in: ProcessStore.treeIndex(all), known: &known) {
+            unknown.contains($0.pid) ? nil : !thirdParty.contains($0.pid)
+        }
     }
 
-    func testAppleSignedProcessOwnedByAppleAppRemainsHidden() {
+    func testAppleServiceOfThirdPartyAppWorksForIt() {
+        let launchd = item(1, ppid: 0, start: 1)
         let app = item(800, ppid: 1, responsible: 800, start: 10)
         let service = item(801, ppid: 1, responsible: 800, start: 11)
-        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
-        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
-            service, byPid: byPid, isAppleSigned: { _ in true }
-        ))
+        let all = [launchd, app, service]
+        XCTAssertTrue(worksForThirdParty(service, among: all, thirdParty: [800]))
+        // The same service of an Apple app doesn't, and nor does the app's own process.
+        XCTAssertFalse(worksForThirdParty(service, among: all, thirdParty: []))
+        XCTAssertFalse(worksForThirdParty(app, among: all, thirdParty: []))
     }
 
-    func testAppleSignedProcessWithUnknownOwnerRemainsHidden() {
-        let service = item(801, ppid: 1, responsible: 900, start: 11)
-        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
-            service, byPid: [service.pid: service], isAppleSigned: { _ in true }
-        ))
-    }
-
-    func testAppleSignedProcessWithUnknownOwnerSigningRemainsHidden() {
+    func testResponsibleProcessThatIsGoneOrUnknownKeepsNothing() {
+        let launchd = item(1, ppid: 0, start: 1)
         let app = item(800, ppid: 1, responsible: 800, start: 10)
         let service = item(801, ppid: 1, responsible: 800, start: 11)
-        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
-        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
-            service, byPid: byPid, isAppleSigned: { process -> Bool? in
-                process.pid == service.pid ? true : nil
+        let orphan = item(802, ppid: 1, responsible: 900, start: 12)
+        let all = [launchd, app, service, orphan]
+        XCTAssertFalse(worksForThirdParty(orphan, among: all, thirdParty: [800]))
+        XCTAssertFalse(worksForThirdParty(service, among: all, thirdParty: [], unknown: [800]))
+    }
+
+    func testEverythingUnderAThirdPartyProcessWorksForIt() {
+        let launchd = item(1, ppid: 0, start: 1)
+        // An Apple terminal and shell, a third-party tool run from it, and the Apple-signed
+        // shell and command that tool started. macOS holds the terminal responsible for them all.
+        let terminal = item(500, ppid: 1, responsible: 500, start: 10)
+        let shell = item(501, ppid: 500, responsible: 500, start: 11)
+        let tool = item(502, ppid: 501, responsible: 500, start: 12)
+        let toolShell = item(503, ppid: 502, responsible: 500, start: 13)
+        let command = item(504, ppid: 503, responsible: 500, start: 14)
+        let all = [launchd, terminal, shell, tool, toolShell, command]
+        XCTAssertTrue(worksForThirdParty(toolShell, among: all, thirdParty: [502]))
+        XCTAssertTrue(worksForThirdParty(command, among: all, thirdParty: [502]))
+        XCTAssertFalse(worksForThirdParty(shell, among: all, thirdParty: [502]))
+        XCTAssertFalse(worksForThirdParty(terminal, among: all, thirdParty: [502]))
+        // A signature that isn't known in between doesn't end the search.
+        XCTAssertTrue(worksForThirdParty(command, among: all, thirdParty: [502], unknown: [503]))
+    }
+
+    func testResponsibleProcessOfAnAncestorCounts() {
+        let launchd = item(1, ppid: 0, start: 1)
+        let app = item(800, ppid: 1, responsible: 800, start: 10)
+        // An Apple service launchd runs for the app, and a child of it that names no responsible process.
+        let service = item(801, ppid: 1, responsible: 800, start: 11)
+        let child = item(802, ppid: 801, start: 12)
+        // A real parent hides the responsible process from the tree, but it still counts.
+        let daemon = item(600, ppid: 1, start: 5)
+        let disclaimed = item(803, ppid: 600, responsible: 800, start: 13)
+        let all = [launchd, app, service, child, daemon, disclaimed]
+        XCTAssertTrue(worksForThirdParty(child, among: all, thirdParty: [800]))
+        XCTAssertTrue(worksForThirdParty(disclaimed, among: all, thirdParty: [800]))
+        XCTAssertFalse(worksForThirdParty(daemon, among: all, thirdParty: [800]))
+    }
+
+    func testAnswersAreRememberedAlongTheChain() {
+        let launchd = item(1, ppid: 0, start: 1)
+        let tool = item(502, ppid: 1, start: 12)
+        let shell = item(503, ppid: 502, start: 13)
+        let command = item(504, ppid: 503, start: 14)
+        let byPid = ProcessStore.treeIndex([launchd, tool, shell, command])
+        var known: [ProcessKey: Bool] = [:]
+        var asked = 0
+        func ask(_ item: ProcessItem) -> Bool {
+            ProcessStore.worksForThirdParty(item, in: byPid, known: &known) {
+                asked += 1
+                return $0.pid != 502
             }
-        ))
+        }
+        XCTAssertTrue(ask(command))
+        XCTAssertEqual(known[shell.key], true)
+        let before = asked
+        XCTAssertTrue(ask(shell))
+        XCTAssertEqual(asked, before)
+        XCTAssertFalse(ask(tool))
     }
 
-    func testUnsignedProcessDoesNotMatchAppleProcessFilter() {
-        let app = item(800, ppid: 1, responsible: 800, start: 10)
-        let process = item(801, ppid: 1, responsible: 800, start: 11)
-        let byPid = Dictionary(uniqueKeysWithValues: [app, process].map { ($0.pid, $0) })
-        XCTAssertFalse(ProcessStore.shouldHideAppleSignedProcess(
-            process, byPid: byPid, isAppleSigned: { $0.pid == app.pid }
-        ))
-    }
-
-    func testAppleProcessFiltersAreIndependent() {
-        var broad = ProcessFilterOptions()
-        XCTAssertFalse(broad.hideAppleProcessesExceptThirdPartyApps)
-        broad.hideAppleProcesses = true
-        XCTAssertTrue(broad.isFiltering)
-        XCTAssertFalse(broad.hideAppleProcessesExceptThirdPartyApps)
-
-        var exceptionAware = ProcessFilterOptions()
-        exceptionAware.hideAppleProcessesExceptThirdPartyApps = true
-        XCTAssertTrue(exceptionAware.isFiltering)
-        XCTAssertFalse(exceptionAware.hideAppleProcesses)
+    func testKeepingAppleProcessesIsNotAFilterByItself() {
+        var options = ProcessFilterOptions()
+        options.keepAppleProcessesOfThirdParties = true
+        XCTAssertFalse(options.isFiltering)
+        options.hideAppleProcesses = true
+        XCTAssertTrue(options.isFiltering)
     }
 
     func testSigningCacheUpdateRebuildsPausedAppleFilter() {
         let store = ProcessStore()
         store.paused = true
         var filter = store.filter
-        filter.hideAppleProcessesExceptThirdPartyApps = true
+        filter.hideAppleProcesses = true
 
         let filterApplied = expectation(description: "filter rebuilds while paused")
         let filterSubscription = store.$revision.dropFirst().sink { _ in filterApplied.fulfill() }
@@ -90,6 +127,7 @@ final class TreeParentTests: XCTestCase {
         wait(for: [signingUpdated], timeout: 5)
         signingSubscription.cancel()
     }
+
     func testResponsibleProcessForLaunchdChildren() {
         let kernel = item(0, ppid: 0, start: 0)
         let launchd = item(1, ppid: 0, start: 1)
@@ -122,9 +160,9 @@ final class TreeParentTests: XCTestCase {
 
         XCTAssertEqual(ProcessStore.treeParent(of: service, in: byPid)?.pid, 1)
         XCTAssertNil(ProcessStore.treeParent(of: orphan, in: byPid))
-        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
-            service, byPid: byPid, isAppleSigned: { $0.pid == service.pid }
-        ))
+        // Nor is it a third party that either of them works for.
+        XCTAssertFalse(worksForThirdParty(service, among: [launchd, reused, service, orphan], thirdParty: [700]))
+        XCTAssertFalse(worksForThirdParty(orphan, among: [launchd, reused, service, orphan], thirdParty: [700]))
     }
 
     func testExitedProcessesKeepTheirPlace() {
