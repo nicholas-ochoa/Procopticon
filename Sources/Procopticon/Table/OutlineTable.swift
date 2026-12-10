@@ -629,6 +629,10 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         if !force, !p.childKeys.isEmpty, applyTreeIncremental(p, outline: outline) {
             return
         }
+        // Read before the nodes change. The outline finds the item of a row only when asked, from
+        // the rows it last loaded: asked once the nodes are the new ones, it indexes their children
+        // with an old row's place, which is past the end when a long flat list becomes a tree.
+        let selectedKeys = selectedNodes().map(\.key)
         var newNodes: [AnyHashable: OutlineNode<Item>] = [:]
         newNodes.reserveCapacity(p.values.count)
         for (k, value) in p.values {
@@ -654,7 +658,6 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         pruneExpansionState()
 
         if force || reparented || p.flat != flatKeys {
-            let selectedKeys = selectedNodes().map(\.key)
             suppressSelectionCallback = true
             outline.reloadData()
             restoreExpansion()
