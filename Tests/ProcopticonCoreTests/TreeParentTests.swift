@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import ProcopticonCore
 
@@ -13,6 +14,82 @@ final class TreeParentTests: XCTestCase {
         return ProcessItem(state)
     }
 
+    func testAppleSignedProcessOwnedByThirdPartyAppRemainsVisible() {
+        let app = item(800, ppid: 1, responsible: 800, start: 10)
+        let service = item(801, ppid: 1, responsible: 800, start: 11)
+        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
+        XCTAssertFalse(ProcessStore.shouldHideAppleSignedProcess(
+            service, byPid: byPid, isAppleSigned: { $0.pid == service.pid }
+        ))
+    }
+
+    func testAppleSignedProcessOwnedByAppleAppRemainsHidden() {
+        let app = item(800, ppid: 1, responsible: 800, start: 10)
+        let service = item(801, ppid: 1, responsible: 800, start: 11)
+        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
+        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
+            service, byPid: byPid, isAppleSigned: { _ in true }
+        ))
+    }
+
+    func testAppleSignedProcessWithUnknownOwnerRemainsHidden() {
+        let service = item(801, ppid: 1, responsible: 900, start: 11)
+        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
+            service, byPid: [service.pid: service], isAppleSigned: { _ in true }
+        ))
+    }
+
+    func testAppleSignedProcessWithUnknownOwnerSigningRemainsHidden() {
+        let app = item(800, ppid: 1, responsible: 800, start: 10)
+        let service = item(801, ppid: 1, responsible: 800, start: 11)
+        let byPid = Dictionary(uniqueKeysWithValues: [app, service].map { ($0.pid, $0) })
+        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
+            service, byPid: byPid, isAppleSigned: { process -> Bool? in
+                process.pid == service.pid ? true : nil
+            }
+        ))
+    }
+
+    func testUnsignedProcessDoesNotMatchAppleProcessFilter() {
+        let app = item(800, ppid: 1, responsible: 800, start: 10)
+        let process = item(801, ppid: 1, responsible: 800, start: 11)
+        let byPid = Dictionary(uniqueKeysWithValues: [app, process].map { ($0.pid, $0) })
+        XCTAssertFalse(ProcessStore.shouldHideAppleSignedProcess(
+            process, byPid: byPid, isAppleSigned: { $0.pid == app.pid }
+        ))
+    }
+
+    func testAppleProcessFiltersAreIndependent() {
+        var broad = ProcessFilterOptions()
+        XCTAssertFalse(broad.hideAppleProcessesExceptThirdPartyApps)
+        broad.hideAppleProcesses = true
+        XCTAssertTrue(broad.isFiltering)
+        XCTAssertFalse(broad.hideAppleProcessesExceptThirdPartyApps)
+
+        var exceptionAware = ProcessFilterOptions()
+        exceptionAware.hideAppleProcessesExceptThirdPartyApps = true
+        XCTAssertTrue(exceptionAware.isFiltering)
+        XCTAssertFalse(exceptionAware.hideAppleProcesses)
+    }
+
+    func testSigningCacheUpdateRebuildsPausedAppleFilter() {
+        let store = ProcessStore()
+        store.paused = true
+        var filter = store.filter
+        filter.hideAppleProcessesExceptThirdPartyApps = true
+
+        let filterApplied = expectation(description: "filter rebuilds while paused")
+        let filterSubscription = store.$revision.dropFirst().sink { _ in filterApplied.fulfill() }
+        store.filter = filter
+        wait(for: [filterApplied], timeout: 5)
+        filterSubscription.cancel()
+
+        let signingUpdated = expectation(description: "signing update rebuilds paused filter")
+        let signingSubscription = store.$revision.dropFirst().sink { _ in signingUpdated.fulfill() }
+        NotificationCenter.default.post(name: SigningCache.didUpdateNotification, object: nil)
+        wait(for: [signingUpdated], timeout: 5)
+        signingSubscription.cancel()
+    }
     func testResponsibleProcessForLaunchdChildren() {
         let kernel = item(0, ppid: 0, start: 0)
         let launchd = item(1, ppid: 0, start: 1)
@@ -45,6 +122,9 @@ final class TreeParentTests: XCTestCase {
 
         XCTAssertEqual(ProcessStore.treeParent(of: service, in: byPid)?.pid, 1)
         XCTAssertNil(ProcessStore.treeParent(of: orphan, in: byPid))
+        XCTAssertTrue(ProcessStore.shouldHideAppleSignedProcess(
+            service, byPid: byPid, isAppleSigned: { $0.pid == service.pid }
+        ))
     }
 
     func testExitedProcessesKeepTheirPlace() {

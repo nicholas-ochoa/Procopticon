@@ -204,6 +204,8 @@ struct ViewMenuFilterItems: View {
             .keyboardShortcut("u", modifiers: [.command, .option])
         Toggle("Hide System Processes", isOn: $settings.hideSystemProcesses)
         Toggle("Hide Apple-Signed Processes", isOn: $settings.hideAppleProcesses)
+        Toggle("Hide Apple-Signed Processes Except Those Owned by Third-Party Apps", isOn: $settings.hideAppleProcessesExceptThirdPartyApps)
+            .help("Keeps Apple-signed processes visible when macOS attributes them to a non-Apple-signed app.")
         Toggle("Hide Zombie Processes", isOn: $settings.hideZombies)
         Toggle("Show Only Applications Not Responding", isOn: $settings.onlyNotResponding)
         Button("Reset Process Filters") { settings.resetProcessFilters() }

@@ -23,6 +23,7 @@ final class AppSettings: ObservableObject {
     @Published var hideOtherUsers: Bool { didSet { save("hideOtherUsers", hideOtherUsers); apply() } }
     @Published var hideSystemProcesses: Bool { didSet { save("hideSystemProcesses", hideSystemProcesses); apply() } }
     @Published var hideAppleProcesses: Bool { didSet { save("hideAppleProcesses", hideAppleProcesses); apply() } }
+    @Published var hideAppleProcessesExceptThirdPartyApps: Bool { didSet { save("hideAppleProcessesExceptThirdPartyApps", hideAppleProcessesExceptThirdPartyApps); apply() } }
     @Published var hideZombies: Bool { didSet { save("hideZombies", hideZombies); apply() } }
     @Published var onlyApplications: Bool { didSet { save("onlyApplications", onlyApplications); apply() } }
     @Published var onlyNotResponding: Bool { didSet { save("onlyNotResponding", onlyNotResponding); apply() } }
@@ -161,6 +162,7 @@ final class AppSettings: ObservableObject {
         hideOtherUsers = b("hideOtherUsers", false)
         hideSystemProcesses = b("hideSystemProcesses", false)
         hideAppleProcesses = b("hideAppleProcesses", false)
+        hideAppleProcessesExceptThirdPartyApps = b("hideAppleProcessesExceptThirdPartyApps", false)
         hideZombies = b("hideZombies", false)
         onlyApplications = b("onlyApplications", false)
         onlyNotResponding = b("onlyNotResponding", false)
@@ -263,6 +265,7 @@ final class AppSettings: ObservableObject {
         f.hideOtherUsers = hideOtherUsers
         f.hideSystemProcesses = hideSystemProcesses
         f.hideAppleProcesses = hideAppleProcesses
+        f.hideAppleProcessesExceptThirdPartyApps = hideAppleProcessesExceptThirdPartyApps
         f.hideZombies = hideZombies
         f.mode = processSearchMode
         f.onlyApplications = onlyApplications
@@ -509,7 +512,8 @@ extension AppSettings {
 extension AppSettings {
     /// True when any of the persistent process filters, or the focus on a process, is active.
     var hasProcessFilters: Bool {
-        onlyApplications || hideOtherUsers || hideSystemProcesses || hideAppleProcesses || hideZombies || onlyNotResponding
+        onlyApplications || hideOtherUsers || hideSystemProcesses || hideAppleProcesses
+            || hideAppleProcessesExceptThirdPartyApps || hideZombies || onlyNotResponding
             || ProcessSelection.shared.focused != nil
     }
 
@@ -520,6 +524,7 @@ extension AppSettings {
         hideOtherUsers = false
         hideSystemProcesses = false
         hideAppleProcesses = false
+        hideAppleProcessesExceptThirdPartyApps = false
         hideZombies = false
     }
 }

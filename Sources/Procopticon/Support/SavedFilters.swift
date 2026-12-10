@@ -15,6 +15,8 @@ struct SavedFilter: Codable, Identifiable, Hashable {
     var onlyMine = false
     var hideSystem = false
     var hideApple = false
+    /// Optional so filters saved before it existed still decode; nil means off.
+    var hideAppleExceptThirdPartyApps: Bool?
     var hideZombies = false
     /// Optional so filters saved before it existed still decode; nil means off.
     var onlyNotResponding: Bool?
@@ -47,6 +49,7 @@ struct SavedFilter: Codable, Identifiable, Hashable {
         text.trimmingCharacters(in: .whitespacesAndNewlines) == other.text.trimmingCharacters(in: .whitespacesAndNewlines)
             && searchMode == other.searchMode && onlyApplications == other.onlyApplications && onlyMine == other.onlyMine
             && hideSystem == other.hideSystem && hideApple == other.hideApple && hideZombies == other.hideZombies
+            && (hideAppleExceptThirdPartyApps ?? false) == (other.hideAppleExceptThirdPartyApps ?? false)
             && (onlyNotResponding ?? false) == (other.onlyNotResponding ?? false)
     }
 
@@ -58,6 +61,7 @@ struct SavedFilter: Codable, Identifiable, Hashable {
         if onlyMine { parts.append("mine") }
         if hideSystem { parts.append("no system") }
         if hideApple { parts.append("no Apple") }
+        if hideAppleExceptThirdPartyApps == true { parts.append("no Apple except third-party app services") }
         if hideZombies { parts.append("no zombies") }
         if onlyNotResponding == true { parts.append("not responding") }
         if let treeView { parts.append(treeView ? "tree" : "list") }
@@ -67,6 +71,7 @@ struct SavedFilter: Codable, Identifiable, Hashable {
     static let defaults: [SavedFilter] = [
         SavedFilter(name: "My Applications", onlyApplications: true, onlyMine: true),
         SavedFilter(name: "Third-Party Processes", hideApple: true),
+        SavedFilter(name: "Third-Party Processes + Apple Services", hideAppleExceptThirdPartyApps: true),
         SavedFilter(name: "Root Processes", text: "/^root$/", treeView: false),
         SavedFilter(name: "Helpers & XPC Services", text: "\\.xpc/|helper", regex: true, mode: .regex),
         SavedFilter(name: "Busy or Large", text: "cpu > 25 || memory > 1 * GB", mode: .javascript),
@@ -78,7 +83,8 @@ extension AppSettings {
     func currentFilter(name: String = "Untitled Filter") -> SavedFilter {
         SavedFilter(name: name, text: ProcessStore.shared.filter.text, regex: searchUsesRegex, mode: processSearchMode,
                     onlyApplications: onlyApplications, onlyMine: hideOtherUsers, hideSystem: hideSystemProcesses,
-                    hideApple: hideAppleProcesses, hideZombies: hideZombies, onlyNotResponding: onlyNotResponding, treeView: nil)
+                    hideApple: hideAppleProcesses, hideAppleExceptThirdPartyApps: hideAppleProcessesExceptThirdPartyApps,
+                    hideZombies: hideZombies, onlyNotResponding: onlyNotResponding, treeView: nil)
     }
 
     func applySavedFilter(_ f: SavedFilter) {
@@ -87,6 +93,7 @@ extension AppSettings {
         hideOtherUsers = f.onlyMine
         hideSystemProcesses = f.hideSystem
         hideAppleProcesses = f.hideApple
+        hideAppleProcessesExceptThirdPartyApps = f.hideAppleExceptThirdPartyApps ?? false
         hideZombies = f.hideZombies
         onlyNotResponding = f.onlyNotResponding ?? false
         if let tree = f.treeView {
@@ -114,6 +121,7 @@ extension AppSettings {
 private extension SavedFilter {
     var isNonTrivial: Bool {
         !text.trimmingCharacters(in: .whitespaces).isEmpty || onlyApplications || onlyMine || hideSystem || hideApple || hideZombies
+            || hideAppleExceptThirdPartyApps == true
             || onlyNotResponding == true
     }
 }
@@ -287,6 +295,10 @@ struct SavedFilterEditor: View {
                 Toggle("Only my processes", isOn: $filter.onlyMine)
                 Toggle("Hide root & system processes", isOn: $filter.hideSystem)
                 Toggle("Hide Apple-signed processes", isOn: $filter.hideApple)
+                Toggle("Hide Apple-signed processes except those owned by third-party apps", isOn: Binding(
+                    get: { filter.hideAppleExceptThirdPartyApps ?? false },
+                    set: { filter.hideAppleExceptThirdPartyApps = $0 ? true : nil }))
+                    .help("Keeps Apple-signed processes visible when macOS attributes them to a non-Apple-signed app.")
                 Toggle("Hide zombie processes", isOn: $filter.hideZombies)
                 Toggle("Only applications that aren't responding", isOn: Binding(
                     get: { filter.onlyNotResponding ?? false },

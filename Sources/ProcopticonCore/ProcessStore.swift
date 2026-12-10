@@ -328,6 +328,8 @@ public struct ProcessFilterOptions: Equatable {
     public var hideOtherUsers = false
     public var hideSystemProcesses = false
     public var hideAppleProcesses = false
+    /// Hides Apple-signed processes except those attributed to non-Apple-signed apps.
+    public var hideAppleProcessesExceptThirdPartyApps = false
     public var hideZombies = false
     /// How the text matches (in `.text`, `/pattern/` is a regular expression all the same).
     public var mode = SearchMode.text
@@ -342,7 +344,8 @@ public struct ProcessFilterOptions: Equatable {
     /// True when any option (other than the mode) narrows the list.
     public var isFiltering: Bool {
         !text.trimmingCharacters(in: .whitespaces).isEmpty || hideOtherUsers || hideSystemProcesses
-            || hideAppleProcesses || hideZombies || onlyApplications || onlyNotResponding || focus != nil
+            || hideAppleProcesses || hideAppleProcessesExceptThirdPartyApps || hideZombies
+            || onlyApplications || onlyNotResponding || focus != nil
     }
 
     public init() {}
@@ -440,6 +443,14 @@ public final class ProcessStore: ObservableObject {
         NotificationCenter.default.publisher(for: Elevation.didChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshNow() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: SigningCache.didUpdateNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.paused,
+                      self.filter.hideAppleProcesses || self.filter.hideAppleProcessesExceptThirdPartyApps else { return }
+                self.rebuild()
+            }
             .store(in: &cancellables)
     }
 
@@ -769,6 +780,14 @@ public final class ProcessStore: ObservableObject {
             if f.onlyNotResponding, !item.isNotResponding { return false }
             if f.onlyApplications, !belongsToApp(item) { return false }
             if f.hideAppleProcesses, let s = item.signing, s.isAppleSigned { return false }
+            if f.hideAppleProcessesExceptThirdPartyApps,
+               Self.shouldHideAppleSignedProcess(
+                   item,
+                   byPid: byPid,
+                   isAppleSigned: Self.knownAppleSigning
+               ) {
+                return false
+            }
             return true
         }
 
@@ -881,6 +900,32 @@ public final class ProcessStore: ObservableObject {
         return Set(inside.compactMap { $0.value ? $0.key : nil })
     }
 
+    /// Policy for the exception-aware Apple filter.
+    /// A known non-Apple responsible app keeps the process visible; missing ownership or signing stays hidden.
+    private static func knownAppleSigning(of item: ProcessItem) -> Bool? {
+        guard let signing = item.signing, signing.status != .unknown else { return nil }
+        return signing.isAppleSigned
+    }
+
+    static func shouldHideAppleSignedProcess(
+        _ item: ProcessItem,
+        byPid: [Int32: ProcessItem],
+        isAppleSigned: (ProcessItem) -> Bool?
+    ) -> Bool {
+        guard isAppleSigned(item) == true else { return false }
+        let owner = responsibleProcess(of: item, in: byPid) ?? item
+        return isAppleSigned(owner) ?? true
+    }
+
+    private static func responsibleProcess(of item: ProcessItem, in byPid: [Int32: ProcessItem]) -> ProcessItem? {
+        guard let pid = item.record.responsiblePid,
+              pid != item.pid,
+              let process = byPid[pid],
+              process.record.startMicros < item.record.startMicros else { return nil }
+        return process
+    }
+
+
     /// The process `item` is listed under in the tree. Like Activity Monitor, that is the
     /// process that started it, except that processes launchd started on another's behalf (XPC
     /// services, helpers that daemonized) go under the process responsible for them. A reused PID
@@ -892,8 +937,8 @@ public final class ProcessStore: ObservableObject {
             parent = p
         }
         // Strictly earlier, so these links can't form a cycle.
-        if parent == nil || r.ppid == 1, let rp = r.responsiblePid, rp != r.pid, let p = byPid[rp],
-           p.record.startMicros < r.startMicros {
+        if parent == nil || r.ppid == 1,
+           let p = responsibleProcess(of: item, in: byPid) {
             return p
         }
         return parent

@@ -71,7 +71,7 @@ The toolbar narrows the list:
 - **Apps** shows GUI applications and the processes they started.
 - **Mine** shows only your processes.
 - **Tree/List** switches between the process hierarchy and a flat list.
-- **Filters** can hide root/system, Apple-signed, or zombie processes, or show only unresponsive applications (*Only Applications Not Responding*).
+- **Filters** can hide root/system, Apple-signed, or zombie processes, or show only unresponsive applications (*Only Applications Not Responding*). A separate Apple filter keeps Apple-signed processes attributed to non-Apple apps visible.
 
 With filters active, the status bar displays *Showing N of M* and a **Clear Filters** link.
 
@@ -305,7 +305,7 @@ An optional menu bar graph shows CPU, memory, network, or disk usage. Clicking i
 
 The toolbar can be rearranged with *View ▸ Customize Toolbar…*. Its default groups are Quick Filters, Updates, Tools, and Privileges. The customization palette also includes Process Actions, Inspection Windows, Files & Programs, individual buttons such as Refresh and Settings, spacers, and the search field.
 
-*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, or Dark appearance there or from *View ▸ Appearance*. Options to hide other users' processes, system processes, Apple-signed processes, and zombies, or to use a flat list, are also available.
+*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, or Dark appearance there or from *View ▸ Appearance*. Process filters are available in *View* and the toolbar's *Filters* menu; both include the Apple-signed option that preserves services attributed to third-party apps. The *View* menu also offers a flat list.
 
 ## Privileges
 
