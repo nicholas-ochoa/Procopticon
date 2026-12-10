@@ -23,6 +23,12 @@ struct ProcopticonApp: App {
                 .environmentObject(settings)
         }
         .defaultSize(width: 1180, height: 760)
+        // The window keeps its frame itself (see MainView), and nothing else of it needs restoring.
+        // Restoring it, as macOS does when the app is reopened after it crashed or was killed, lays
+        // the window out from inside AppKit's restoration; the toolbar was then attached there
+        // (see MainToolbar.install), where NSToolbar throws loading its items, and the app
+        // crashed at every reopening.
+        .restorationBehavior(.disabled)
         .commands { AppCommands() }
 
         MenuBarExtra(isInserted: Binding(
