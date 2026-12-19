@@ -174,6 +174,8 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         // The title is an item of the toolbar (see `titleItem`), so that the tabs can follow it.
         window.titleVisibility = .hidden
         window.toolbar = toolbar
+        updateWindowContentStyle()
+        AppSettings.shared.appearance.apply(to: window)
         guard subscriptions.isEmpty else { return }
 
         let state = MainWindowState.shared
@@ -195,14 +197,15 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // Refresh (⌘R) and Settings (⌘,) are in the menus and in the palette, not here.
-        [.title, .tabs, .flexibleSpace, .filtersGroup, .space, .updatesGroup, .space, .toolsGroup, .space, .privilegesGroup, .space, .search]
+        return [.title, .tabs, .flexibleSpace, .filtersGroup, .space, .updatesGroup, .space, .toolsGroup, .space, .privilegesGroup, .space, .search]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.title, .tabs, .filtersGroup, .updatesGroup, .toolsGroup, .privilegesGroup, .search,
-         .processGroup, .windowsGroup, .filesGroup, .apps, .mine, .treeList, .filters, .pause, .elevate]
+        let spacing: [NSToolbarItem.Identifier] = [.space, .flexibleSpace]
+        return [.title, .tabs, .filtersGroup, .updatesGroup, .toolsGroup, .privilegesGroup, .search,
+                .processGroup, .windowsGroup, .filesGroup, .apps, .mine, .treeList, .filters, .pause, .elevate]
             + Self.individualActions.map { .action($0) }
-            + [.space, .flexibleSpace]
+            + spacing
     }
 
     func toolbarImmovableItemIdentifiers(_ toolbar: NSToolbar) -> Set<NSToolbarItem.Identifier> {
@@ -364,13 +367,12 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
 
     private func makeSearchItem(inserted: Bool) -> NSToolbarItem {
         let item = NSSearchToolbarItem(itemIdentifier: .search)
-        item.label = "Search"
+        let configuration = searchConfiguration
         item.paletteLabel = "Search"
         item.preferredWidthForSearchField = 260
         // The palette's copy is only looked at; the one in the toolbar gets the real field.
         guard inserted else { return item }
         searchCoordinator?.stopCompleting()
-        let configuration = searchConfiguration
         let coordinator = RegexSearchFieldView.Coordinator(configuration)
         item.searchField = configuration.makeField(coordinator: coordinator)
         searchCoordinator = coordinator
@@ -403,8 +405,19 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
 
     /// Brings every item in the toolbar in line with the app's state.
     private func refresh() {
+        updateWindowContentStyle()
         toolbar.items.forEach(refresh)
     }
+
+    private func updateWindowContentStyle() {
+        guard let window else { return }
+        if AppSettings.shared.appearance == .amoled {
+            window.styleMask.insert(.fullSizeContentView)
+        } else {
+            window.styleMask.remove(.fullSizeContentView)
+        }
+    }
+
 
     private func refresh(_ item: NSToolbarItem) {
         let settings = AppSettings.shared
@@ -414,6 +427,9 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
             item.isEnabled = tab == .processes
         }
         let group = item as? NSToolbarItemGroup
+        if identifier != .tabs, let group {
+            group.toolTip = settings.appearance == .amoled ? group.label : nil
+        }
         func select(_ states: [Bool]) {
             // A group that is switched off shows nothing pressed in: a lit button looks live.
             for (index, on) in states.enumerated() where group?.isSelected(at: index) != (on && item.isEnabled) {
@@ -421,6 +437,8 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
             }
         }
         switch identifier {
+        case .title:
+            subtitle.setAccessibilityLabel(settings.appearance == .amoled ? "Process count" : nil)
         case .tabs:
             let index = MainTab.allCases.firstIndex(of: tab) ?? 0
             if group?.selectedIndex != index { group?.selectedIndex = index }
@@ -454,6 +472,8 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
                 ? "Authorize once (administrator password) to see every process in full and act on other users' processes"
                 : "Running with administrator rights (\(mode.rawValue)). Click for details"
         case .search:
+            item.label = settings.appearance == .amoled ? searchConfiguration.prompt : "Search"
+            item.toolTip = settings.appearance == .amoled ? searchConfiguration.toolTip : nil
             if item === searchItem, let coordinator = searchCoordinator, let field = searchItem?.searchField as? RegexSearchField {
                 searchConfiguration.apply(to: field, coordinator: coordinator)
             }

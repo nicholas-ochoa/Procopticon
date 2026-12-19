@@ -61,6 +61,7 @@ enum MenuBarGraphRenderer {
 
 struct MenuBarContent: View {
     @ObservedObject private var store = ProcessStore.shared
+    @ObservedObject private var settings = AppSettings.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -112,6 +113,7 @@ struct MenuBarContent: View {
         }
         .padding(12)
         .frame(width: 340)
+        .background(Color(nsColor: settings.appearance.windowBackgroundColor))
     }
 
     private var top: [ProcessItem] {

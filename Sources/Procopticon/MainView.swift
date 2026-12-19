@@ -92,11 +92,16 @@ struct MainView: View {
         MainContentView()
             .navigationTitle("Procopticon")
             .background(WindowAccessor(immediately: true) { window in
+                AppSettings.shared.appearance.apply(to: window)
                 window.identifier = NSUserInterfaceItemIdentifier("main")
                 window.level = AppSettings.shared.alwaysOnTop ? .floating : .normal
                 window.setFrameAutosaveName("MainWindow")
                 // The toolbar is AppKit's (see MainToolbar), not a SwiftUI `.toolbar`.
-                MainToolbar.shared.install(on: window)
+                // Let SwiftUI finish attaching its view tree before AppKit loads toolbar placeholders.
+                DispatchQueue.main.async { [weak window] in
+                    guard let window else { return }
+                    MainToolbar.shared.install(on: window)
+                }
             })
     }
 }
@@ -129,6 +134,12 @@ struct MainContentView: View {
                 MainStatusBar()
             }
         }
+            .background {
+                if settings.appearance == .amoled {
+                    Color.black.ignoresSafeArea()
+                }
+            }
+            .modifier(AMOLEDToolbarBackground(isEnabled: settings.appearance == .amoled))
     }
 
     private func tab<Content: View>(_ t: MainTab, @ViewBuilder content: (Bool) -> Content) -> some View {

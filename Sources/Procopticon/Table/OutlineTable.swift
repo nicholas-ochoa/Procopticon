@@ -156,6 +156,10 @@ struct OutlineTable<Item>: NSViewRepresentable {
         scroll.borderType = .noBorder
 
         let outline = KeyOutlineView()
+        outline.appearanceObserver = NotificationCenter.default.addObserver(
+            forName: .appearanceModeDidChange, object: nil, queue: .main) { [weak outline] _ in
+            outline?.refreshAppearanceColors()
+        }
         // Rows paint their own stripes (ColoredRowView.isOddRow): the table's built-in ones are drawn
         // across the whole visible area and repainted whenever rows move, which made each refresh of a
         // tree sorted by a changing column several times slower.
@@ -176,6 +180,7 @@ struct OutlineTable<Item>: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.outline = outline
         coordinator.installColumns()
+        outline.refreshAppearanceColors()
         outline.dataSource = coordinator
         outline.delegate = coordinator
         outline.target = coordinator
@@ -413,6 +418,7 @@ final class OutlineTableCoordinator<Item>: NSObject, NSOutlineViewDataSource, NS
         let shown = Set(defaults.stringArray(forKey: shownKey) ?? [])
         for spec in parent.columns {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(spec.id))
+            column.headerCell = AMOLEDTableHeaderCell(textCell: spec.title)
             column.title = spec.title
             column.width = spec.width
             column.minWidth = 24
@@ -1242,6 +1248,7 @@ final class AxisLockingScrollView: NSScrollView {
 }
 
 final class KeyOutlineView: NSOutlineView {
+    var appearanceObserver: NSObjectProtocol?
     var keyHandler: ((NSEvent) -> Bool)?
 
     // The table draws nothing itself (rows paint their own backgrounds and the selection), so it
@@ -1249,7 +1256,24 @@ final class KeyOutlineView: NSOutlineView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.alternatingContentBackgroundColors[0].cgColor
+        layer?.backgroundColor = AppSettings.shared.appearance.rowBackgroundColor(isOdd: false).cgColor
+    }
+
+    func refreshAppearanceColors() {
+        updateLayer()
+        let isAmoled = AppSettings.shared.appearance == .amoled
+        headerView?.wantsLayer = isAmoled
+        headerView?.layer?.backgroundColor = isAmoled ? NSColor.black.cgColor : nil
+        headerView?.needsDisplay = true
+        enumerateAvailableRowViews { rowView, _ in
+            (rowView as? ColoredRowView)?.refreshStripe()
+        }
+    }
+
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
     }
     var copyHandler: (() -> Void)?
     /// Rich tooltip for the cell at (row, column), if it has one.
@@ -1368,12 +1392,11 @@ final class ColoredRowView: NSTableRowView {
     /// view's `backgroundColor`. Set it every time a row view is placed: the table resets a reused
     /// row view's background, even when its parity is unchanged.
     var isOddRow = false {
-        didSet { applyStripe() }
+        didSet { refreshStripe() }
     }
 
-    private func applyStripe() {
-        let stripes = NSColor.alternatingContentBackgroundColors
-        let color = stripes[isOddRow ? 1 % stripes.count : 0]
+    func refreshStripe() {
+        let color = AppSettings.shared.appearance.rowBackgroundColor(isOdd: isOddRow)
         if backgroundColor != color {
             backgroundColor = color
         }
@@ -1396,12 +1419,39 @@ final class ColoredRowView: NSTableRowView {
             highlightColor.setFill()
             bounds.fill()
         }
+        // Keep row boundaries visible on black and follow the user's contrast settings.
+        guard AppSettings.shared.appearance == .amoled else { return }
+        let separatorHeight: CGFloat = 2.5
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: separatorHeight).fill()
     }
 }
 
 /// Column header that shows the column-resize cursor over the edges between columns. AppKit's own
 /// cursor rects for this don't take effect in these SwiftUI-hosted windows, so the header tracks the
 /// pointer and sets the cursor itself.
+/// Draws table headers directly so the AppKit material can't tint AMOLED column headings.
+final class AMOLEDTableHeaderCell: NSTableHeaderCell {
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard AppSettings.shared.appearance == .amoled else {
+            super.draw(withFrame: cellFrame, in: controlView)
+            return
+        }
+
+        NSColor.black.setFill()
+        cellFrame.fill()
+        drawInterior(withFrame: cellFrame, in: controlView)
+
+        guard let headerView = controlView as? NSTableHeaderView,
+              let tableView = headerView.tableView,
+              let column = tableView.tableColumns.first(where: { $0.headerCell === self }),
+              let (priority, descriptor) = tableView.sortDescriptors.enumerated().first(where: {
+                  $0.element.key == column.identifier.rawValue
+              }) else { return }
+        drawSortIndicator(withFrame: cellFrame, in: controlView, ascending: descriptor.ascending, priority: priority)
+    }
+}
+
 final class ResizeCursorHeaderView: NSTableHeaderView {
     private var trackingArea: NSTrackingArea?
     private var showingResizeCursor = false

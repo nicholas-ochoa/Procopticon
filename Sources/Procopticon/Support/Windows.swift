@@ -30,6 +30,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: true)
         window.title = title
         window.titlebarAppearsTransparent = fullSizeContent
+        AppSettings.shared.appearance.apply(to: window)
         let controller = NSHostingController(rootView: content().environmentObject(AppSettings.shared))
         // Pages set their minimum size; the window's size is the user's (or the page's own fitting).
         controller.sizingOptions = [.minSize]

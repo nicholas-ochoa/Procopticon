@@ -91,6 +91,7 @@ final class SettingsWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         window.toolbarStyle = .preference
+        AppSettings.shared.appearance.apply(to: window)
         let host = NSHostingView(rootView: SettingsContent(model: model).environmentObject(AppSettings.shared))
         // The window's size is set here, per tab; the content never resizes it.
         host.sizingOptions = []
@@ -179,6 +180,7 @@ private final class SettingsWindowModel: ObservableObject {
 
 private struct SettingsContent: View {
     @ObservedObject var model: SettingsWindowModel
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -188,6 +190,12 @@ private struct SettingsContent: View {
                 tab.content.frame(width: tab.size.width, height: tab.size.height)
             }
         }
+        .background {
+            if settings.appearance == .amoled {
+                Color.black.ignoresSafeArea()
+            }
+        }
+        .modifier(AMOLEDToolbarBackground(isEnabled: settings.appearance == .amoled))
     }
 }
 
@@ -263,7 +271,7 @@ struct AppearanceSettings: View {
                     ForEach(AppSettings.AppearanceMode.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Light or dark windows, or System to follow the macOS setting")
+                .help("System follows macOS; Light, Dark, and pure-black AMOLED are available.")
                 if AccentColor.isSupported {
                     LabeledContent("Accent color") {
                         AccentSwatches(selection: $settings.accent, custom: $settings.accentCustom)
@@ -518,8 +526,9 @@ private struct CustomHighlightRow<Actions: View>: View {
     }
 }
 
-/// Lays out a settings tab below the tab bar, on the grouped-form background.
+/// Lays out a settings tab on the grouped-form background, or black in AMOLED mode.
 private struct SettingsPane: ViewModifier {
+    @ObservedObject private var settings = AppSettings.shared
     func body(content: Content) -> some View {
         content
             // Off the top edge by a point: a scroll view touching it extends up under the tab bar,
@@ -528,10 +537,14 @@ private struct SettingsPane: ViewModifier {
             // An empty grouped form draws the usual background, including under the tab bar, without
             // reacting to the pointer; the tab's own forms hide their background so it isn't drawn twice.
             .background {
-                Form {}
-                    .formStyle(.grouped)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                if settings.appearance == .amoled {
+                    Color.black
+                } else {
+                    Form {}
+                        .formStyle(.grouped)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
     }
 }

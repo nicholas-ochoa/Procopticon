@@ -306,7 +306,9 @@ An optional menu bar graph shows CPU, memory, network, or disk usage. Clicking i
 
 The toolbar can be rearranged with *View ▸ Customize Toolbar…*. Its default groups are Quick Filters, Updates, Tools, and Privileges. The customization palette also includes Process Actions, Inspection Windows, Files & Programs, individual buttons such as Refresh and Settings, spacers, and the search field.
 
-*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, or Dark appearance there or from *View ▸ Appearance*. The process filters are in the *View* menu and the toolbar's *Filters* menu, not in Settings; the choice between a tree and a flat list is in *View* and in *Settings ▸ General*.
+*Settings ▸ Appearance* lets you change the process-list font and size, including a fixed-width font, and the size of the icons beside process names, from the standard 16 points up to 32; rows grow taller to fit larger icons. *Badge sandboxed processes* is there too. You can select System, Light, Dark, or AMOLED black from here or *View ▸ Appearance*. AMOLED black uses pure-black list and window surfaces with 2.5-point row dividers.
+
+The process filters are in the *View* menu and the toolbar's *Filters* menu, not in Settings; the choice between a tree and a flat list is in *View* and in *Settings ▸ General*.
 
 ## Privileges
 

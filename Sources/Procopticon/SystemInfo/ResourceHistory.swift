@@ -81,6 +81,7 @@ final class ResourceHistoryWindow: NSObject, NSWindowDelegate {
         controller.sizingOptions = []
         let panel = NSPanel(contentViewController: controller)
         panel.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        AppSettings.shared.appearance.apply(to: panel)
         panel.title = "Resource History"
         // Panels hide while their app is inactive by default; this one stays up over other apps.
         panel.hidesOnDeactivate = false
@@ -180,6 +181,7 @@ struct ResourceHistoryMenuItems: View {
 /// tile per core on a new row.
 struct ResourceHistoryView: View {
     @ObservedObject private var store = ProcessStore.shared
+    @ObservedObject private var settings = AppSettings.shared
     @AppStorage(HistoryElement.storageKey) private var elements = HistoryElement.defaultValue
     @AppStorage(ResourceHistoryWindow.valuesKey) private var showValues = true
     @AppStorage(ResourceHistoryWindow.onTopKey) private var onTop = true
@@ -205,7 +207,7 @@ struct ResourceHistoryView: View {
                 }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: settings.appearance.windowBackgroundColor))
         .overlay {
             if HistoryElement.parse(elements).isEmpty {
                 VStack(spacing: 4) {

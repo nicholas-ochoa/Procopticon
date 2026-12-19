@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import ProcopticonCore
-import SwiftUI
 
 /// Persistent user preferences.
 final class AppSettings: ObservableObject {
@@ -89,26 +88,6 @@ final class AppSettings: ObservableObject {
     @Published var alertNotifications: Bool { didSet { save("alertNotifications", alertNotifications) } }
     @Published var alertSound: Bool { didSet { save("alertSound", alertSound) } }
 
-    /// Light or dark for every window, or System to follow macOS.
-    enum AppearanceMode: String, CaseIterable, Identifiable {
-        case system = "System"
-        case light = "Light"
-        case dark = "Dark"
-        var id: String { rawValue }
-
-        /// nil follows the system appearance.
-        var nsAppearance: NSAppearance? {
-            switch self {
-            case .system: return nil
-            case .light: return NSAppearance(named: .aqua)
-            case .dark: return NSAppearance(named: .darkAqua)
-            }
-        }
-    }
-
-    func applyAppearance() {
-        NSApp.appearance = appearance.nsAppearance
-    }
 
     /// The app's accent color, from System Settings' palette, or any color.
     enum AccentChoice: String, CaseIterable, Identifiable {
