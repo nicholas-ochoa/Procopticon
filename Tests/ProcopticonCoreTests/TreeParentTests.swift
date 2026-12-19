@@ -128,6 +128,26 @@ final class TreeParentTests: XCTestCase {
         signingSubscription.cancel()
     }
 
+    func testSigningCacheUpdateRebuildsActiveAppleFilter() {
+        let store = ProcessStore()
+        store.paused = false
+        var filter = store.filter
+        filter.hideAppleProcesses = true
+
+        let filterApplied = expectation(description: "filter rebuilds while active")
+        let filterSubscription = store.$revision.dropFirst().sink { _ in filterApplied.fulfill() }
+        store.filter = filter
+        wait(for: [filterApplied], timeout: 5)
+        filterSubscription.cancel()
+
+        let signingUpdated = expectation(description: "signing update rebuilds active filter")
+        let signingSubscription = store.$revision.dropFirst().sink { _ in signingUpdated.fulfill() }
+        NotificationCenter.default.post(name: SigningCache.didUpdateNotification, object: nil)
+        wait(for: [signingUpdated], timeout: 5)
+        signingSubscription.cancel()
+    }
+
+
     func testResponsibleProcessForLaunchdChildren() {
         let kernel = item(0, ppid: 0, start: 0)
         let launchd = item(1, ppid: 0, start: 1)

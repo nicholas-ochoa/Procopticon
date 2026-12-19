@@ -140,6 +140,23 @@ public enum CodeSigning {
         return info
     }
 
+    /// Reads only the signing identity needed by the process filter, without building the full
+    /// entitlements, certificate, validity, and notarization report.
+    static func isAppleSigned(path: String) -> Bool? {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &staticCode) == errSecSuccess,
+              let code = staticCode else { return nil }
+        var cfInfo: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation)
+        let status = SecCodeCopySigningInformation(code, flags, &cfInfo)
+        guard status == errSecSuccess, let dict = cfInfo as? [String: Any] else {
+            return status == errSecCSUnsigned ? false : nil
+        }
+        guard dict[kSecCodeInfoIdentifier as String] != nil else { return false }
+        if let platform = dict["platform-identifier"] as? NSNumber, platform.intValue != 0 { return true }
+        return check(code, requirement: "anchor apple")
+    }
+
     private static func check(_ code: SecStaticCode, requirement text: String) -> Bool {
         var req: SecRequirement?
         guard SecRequirementCreateWithString(text as CFString, [], &req) == errSecSuccess, let req else {
@@ -165,24 +182,64 @@ public enum CodeSigning {
     }
 }
 
-/// Thread-safe cache of signing results keyed by executable path, computed in the background.
+struct FailedAppleSigningCheck {
+    var identity: SigningFileIdentity
+    var retryAtUptimeNanoseconds: UInt64
+
+    func permitsRetry(for identity: SigningFileIdentity, at uptimeNanoseconds: UInt64) -> Bool {
+        self.identity != identity || uptimeNanoseconds >= retryAtUptimeNanoseconds
+    }
+}
+
+/// Thread-safe caches of detailed signing results and lightweight Apple-signing decisions.
 public final class SigningCache: @unchecked Sendable {
     public static let shared = SigningCache()
     public static let didUpdateNotification = Notification.Name("Procopticon.SigningCacheDidUpdate")
 
+    private static let maxPendingAppleChecks = 512
+    private static let maxFailedAppleChecks = 4_096
+    private static let appleSigningRetryDelay: DispatchTimeInterval = .seconds(5)
+
     private let lock = NSLock()
     private var results: [String: SigningInfo] = [:]
     private var pending: Set<String> = []
+    private var pendingApple: Set<String> = []
+    private var failedApple: [String: FailedAppleSigningCheck] = [:]
+    private var appleResults: PersistentAppleSigningCache
+    private var appleCacheLoaded = false
+    private var appleCacheNeedsPersist = false
     private let queue = DispatchQueue(label: "signing", qos: .background, attributes: .concurrent)
+    private let persistenceQueue = DispatchQueue(label: "signing-cache-persistence", qos: .utility)
     private let semaphore = DispatchSemaphore(value: 2)
     private var notifyScheduled = false
+    private var retryScheduled = false
+
+    private static var cacheFileURL: URL? {
+        guard let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.procopticon"
+        return cacheDirectory.appendingPathComponent("Procopticon", isDirectory: true)
+            .appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent("apple-signing-v1.plist")
+    }
+
+    private init() {
+        appleResults = PersistentAppleSigningCache(fileURL: nil)
+        persistenceQueue.async { [self] in
+            let cache = PersistentAppleSigningCache(fileURL: SigningCache.cacheFileURL)
+            lock.lock()
+            appleResults = cache
+            appleCacheLoaded = true
+            lock.unlock()
+            scheduleUpdate()
+        }
+    }
 
     public func info(for path: String) -> SigningInfo? {
         lock.lock()
         defer { lock.unlock() }
-        if let r = results[path] {
-            return r
-        }
+        if let result = results[path] { return result }
         if !pending.contains(path) {
             pending.insert(path)
             queue.async { [self] in
@@ -192,18 +249,66 @@ public final class SigningCache: @unchecked Sendable {
                 lock.lock()
                 results[path] = info
                 pending.remove(path)
-                let schedule = !notifyScheduled
-                notifyScheduled = true
                 lock.unlock()
-                if schedule {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
-                        lock.lock()
-                        notifyScheduled = false
-                        lock.unlock()
-                        NotificationCenter.default.post(name: Self.didUpdateNotification, object: nil)
+                scheduleUpdate()
+            }
+        }
+        return nil
+    }
+
+    /// Returns a cached answer immediately, or schedules a lightweight check and returns nil.
+    func appleSigned(for path: String) -> Bool? {
+        guard !path.isEmpty, let identity = SigningFileIdentity.read(path: path) else { return nil }
+        lock.lock()
+        guard appleCacheLoaded else {
+            lock.unlock()
+            return nil
+        }
+        if let result = appleResults.result(for: path, identity: identity) {
+            lock.unlock()
+            return result
+        }
+        if let failedCheck = failedApple[path] {
+            guard failedCheck.permitsRetry(for: identity, at: DispatchTime.now().uptimeNanoseconds) else {
+                lock.unlock()
+                scheduleRetry()
+                return nil
+            }
+            failedApple.removeValue(forKey: path)
+        }
+        guard !pendingApple.contains(path), pendingApple.count < Self.maxPendingAppleChecks else {
+            lock.unlock()
+            return nil
+        }
+        pendingApple.insert(path)
+        lock.unlock()
+
+        queue.async { [self] in
+            semaphore.wait()
+            let result = CodeSigning.isAppleSigned(path: path)
+            semaphore.signal()
+            let currentIdentity = SigningFileIdentity.read(path: path)
+            lock.lock()
+            pendingApple.remove(path)
+            let changed = currentIdentity != identity
+            var shouldRetry = false
+            if !changed {
+                if let result {
+                    appleResults.insert(result, for: path, identity: identity)
+                    appleCacheNeedsPersist = true
+                } else {
+                    if failedApple.count >= Self.maxFailedAppleChecks {
+                        failedApple.removeAll(keepingCapacity: true)
                     }
+                    let retryAt = DispatchTime.now() + Self.appleSigningRetryDelay
+                    failedApple[path] = FailedAppleSigningCheck(
+                        identity: identity, retryAtUptimeNanoseconds: retryAt.uptimeNanoseconds)
+                    shouldRetry = true
                 }
             }
+            lock.unlock()
+            scheduleUpdate()
+            if shouldRetry { scheduleRetry() }
         }
         return nil
     }
@@ -212,5 +317,45 @@ public final class SigningCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return results[path]
+    }
+
+    private func scheduleRetry() {
+        lock.lock()
+        guard !retryScheduled else {
+            lock.unlock()
+            return
+        }
+        retryScheduled = true
+        lock.unlock()
+        persistenceQueue.asyncAfter(deadline: .now() + Self.appleSigningRetryDelay) { [self] in
+            lock.lock()
+            retryScheduled = false
+            lock.unlock()
+            scheduleUpdate()
+        }
+    }
+
+    private func scheduleUpdate() {
+        lock.lock()
+        guard !notifyScheduled else {
+            lock.unlock()
+            return
+        }
+        notifyScheduled = true
+        lock.unlock()
+        persistenceQueue.asyncAfter(deadline: .now() + 0.5) { [self] in
+            lock.lock()
+            let cacheToWrite = appleCacheNeedsPersist ? appleResults : nil
+            appleCacheNeedsPersist = false
+            notifyScheduled = false
+            lock.unlock()
+            if let cacheToWrite, let cacheFileURL = Self.cacheFileURL {
+                // Cache persistence is advisory; a failed write only means the next launch rechecks.
+                try? cacheToWrite.write(to: cacheFileURL)
+            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didUpdateNotification, object: nil)
+            }
+        }
     }
 }

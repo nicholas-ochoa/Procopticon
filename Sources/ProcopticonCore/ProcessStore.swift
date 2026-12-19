@@ -444,12 +444,12 @@ public final class ProcessStore: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshNow() }
             .store(in: &cancellables)
-        // Signatures are read in the background. While updates are paused no refresh would apply
-        // the ones that arrive, so the Apple filter would go on showing what it should hide.
+        // Cached Apple-signing answers arrive asynchronously; apply them to the filter as soon
+        // as a batch finishes, including while the process list is updating normally.
         NotificationCenter.default.publisher(for: SigningCache.didUpdateNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, self.paused, self.filter.hideAppleProcesses else { return }
+                guard let self, self.filter.hideAppleProcesses else { return }
                 self.rebuild()
             }
             .store(in: &cancellables)
@@ -773,8 +773,16 @@ public final class ProcessStore: ObservableObject {
         let focused = f.focus.map { Self.subtree(of: $0, in: items.values, byPid: byPid) }
 
         var thirdPartyAbove: [ProcessKey: Bool] = [:]
+        var appleSigningByPath: [String: Bool?] = [:]
+        func knownAppleSigning(_ item: ProcessItem) -> Bool? {
+            guard let path = item.record.path, !path.isEmpty else { return nil }
+            if let cached = appleSigningByPath[path] { return cached }
+            let result = SigningCache.shared.appleSigned(for: path)
+            appleSigningByPath[path] = result
+            return result
+        }
         func worksForThirdParty(_ item: ProcessItem) -> Bool {
-            Self.worksForThirdParty(item, in: byPid, known: &thirdPartyAbove, isAppleSigned: Self.knownAppleSigning)
+            Self.worksForThirdParty(item, in: byPid, known: &thirdPartyAbove, isAppleSigned: knownAppleSigning)
         }
 
         func passesOptions(_ item: ProcessItem) -> Bool {
@@ -785,7 +793,7 @@ public final class ProcessStore: ObservableObject {
             if f.hideZombies, r.isZombie { return false }
             if f.onlyNotResponding, !item.isNotResponding { return false }
             if f.onlyApplications, !belongsToApp(item) { return false }
-            if f.hideAppleProcesses, let s = item.signing, s.isAppleSigned,
+            if f.hideAppleProcesses, knownAppleSigning(item) == true,
                !(f.keepAppleProcessesOfThirdParties && worksForThirdParty(item)) {
                 return false
             }
@@ -901,11 +909,6 @@ public final class ProcessStore: ObservableObject {
         return Set(inside.compactMap { $0.value ? $0.key : nil })
     }
 
-    /// Whether a process is Apple-signed, or nil while its signature hasn't been read or can't be.
-    private static func knownAppleSigning(of item: ProcessItem) -> Bool? {
-        guard let signing = item.signing, signing.status != .unknown else { return nil }
-        return signing.isAppleSigned
-    }
 
     /// True when `item` was started by, or works for, software that isn't Apple's: a web view's
     /// content process, an XPC service launchd runs for an app, a shell a third-party tool
